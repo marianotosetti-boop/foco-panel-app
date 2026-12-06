@@ -1,15 +1,31 @@
 import { COUNTRIES } from '../config/countries';
-import type { CountryCode, UserFinancialState } from '../types/finance';
+import type { CountryCode, UserFinancialState, WalletAccount } from '../types/finance';
 import { DEFAULT_WHITE_LABEL, decodeBrandParam } from './brand';
 
 const STORAGE_KEY = 'foco_panel_app_state_v1';
+const THEME_KEY = 'foco_panel_theme';
 
-function getCurrentMonthDate(day: number): string {
+function getMonthDate(monthsAgo: number, day: number): string {
   const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(Math.min(28, Math.max(1, day))).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  const d = new Date(now.getFullYear(), now.getMonth() - monthsAgo, Math.min(28, Math.max(1, day)));
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${dd}`;
+}
+
+export function getTotalLiquidFromWallets(wallets: WalletAccount[]): number {
+  return wallets
+    .filter((w) => w.type !== 'credit')
+    .reduce((sum, w) => sum + w.balance, 0);
+}
+
+export function getConsolidatedNetWorth(wallets: WalletAccount[], debtItemsTotal: number): number {
+  const assets = wallets.filter((w) => w.type !== 'credit').reduce((s, w) => s + w.balance, 0);
+  const creditCards = wallets
+    .filter((w) => w.type === 'credit')
+    .reduce((s, w) => s + Math.abs(w.balance), 0);
+  return assets - creditCards - debtItemsTotal;
 }
 
 export function createSampleState(country: CountryCode = 'MX', onboarded = false): UserFinancialState {
@@ -17,62 +33,54 @@ export function createSampleState(country: CountryCode = 'MX', onboarded = false
   const scale = cfg.defaultIncome / 28000;
   const round = (val: number) => Math.max(1, Math.round(val * scale));
 
+  const bankBal = Math.round(cfg.defaultLiquid * 0.45);
+  const invBal = Math.round(cfg.defaultLiquid * 0.48);
+  const cashBal = Math.max(0, cfg.defaultLiquid - bankBal - invBal);
+
+  const wallets: WalletAccount[] = [
+    { id: 'w-bank', name: 'Cuenta Bancaria Principal', type: 'bank', balance: bankBal },
+    { id: 'w-inv', name: 'Inversiones / Rendimientos', type: 'investment', balance: invBal },
+    { id: 'w-cash', name: 'Efectivo', type: 'cash', balance: cashBal },
+    {
+      id: 'w-cc',
+      name: 'Tarjeta de Crédito',
+      type: 'credit',
+      balance: -round(4500),
+      closingDay: 18,
+      dueDay: 5,
+    },
+  ];
+
+  // Generate 6 months of realistic history for the SVG Cashflow chart
+  const transactions = [
+    // Current month (0)
+    { id: 'tx-1', type: 'income' as const, category: 'salario' as const, description: 'Nómina mensual principal', amount: cfg.defaultIncome, date: getMonthDate(0, 1), walletId: 'w-bank' },
+    { id: 'tx-2', type: 'expense' as const, category: 'vivienda' as const, description: 'Alquiler / Hipoteca mensual', amount: round(8500), date: getMonthDate(0, 3), walletId: 'w-bank' },
+    { id: 'tx-3', type: 'expense' as const, category: 'alimentacion' as const, description: 'Supermercado y despensa', amount: round(4200), date: getMonthDate(0, 6), walletId: 'w-cc' },
+    { id: 'tx-4', type: 'expense' as const, category: 'servicios' as const, description: 'Luz, internet y telefonía', amount: round(1600), date: getMonthDate(0, 9), walletId: 'w-bank' },
+    { id: 'tx-5', type: 'expense' as const, category: 'transporte' as const, description: 'Gasolina y movilidad', amount: round(2100), date: getMonthDate(0, 12), walletId: 'w-cash' },
+    { id: 'tx-6', type: 'expense' as const, category: 'ocio' as const, description: 'Salidas y suscripciones', amount: round(1800), date: getMonthDate(0, 14), walletId: 'w-cc' },
+    // Previous 5 months for 6-month Cashflow SVG chart
+    { id: 'tx-m1-in', type: 'income' as const, category: 'salario' as const, description: 'Nómina mensual', amount: cfg.defaultIncome, date: getMonthDate(1, 1), walletId: 'w-bank' },
+    { id: 'tx-m1-ex', type: 'expense' as const, category: 'vivienda' as const, description: 'Gastos fijos del mes', amount: round(16900), date: getMonthDate(1, 10), walletId: 'w-bank' },
+    { id: 'tx-m2-in', type: 'income' as const, category: 'salario' as const, description: 'Nómina + bono', amount: round(31000), date: getMonthDate(2, 1), walletId: 'w-bank' },
+    { id: 'tx-m2-ex', type: 'expense' as const, category: 'alimentacion' as const, description: 'Gastos totales mes', amount: round(19200), date: getMonthDate(2, 12), walletId: 'w-bank' },
+    { id: 'tx-m3-in', type: 'income' as const, category: 'salario' as const, description: 'Nómina mensual', amount: cfg.defaultIncome, date: getMonthDate(3, 1), walletId: 'w-bank' },
+    { id: 'tx-m3-ex', type: 'expense' as const, category: 'servicios' as const, description: 'Gastos totales mes', amount: round(17600), date: getMonthDate(3, 15), walletId: 'w-bank' },
+    { id: 'tx-m4-in', type: 'income' as const, category: 'salario' as const, description: 'Nómina + freelance', amount: round(30200), date: getMonthDate(4, 1), walletId: 'w-bank' },
+    { id: 'tx-m4-ex', type: 'expense' as const, category: 'transporte' as const, description: 'Gastos totales mes', amount: round(18400), date: getMonthDate(4, 14), walletId: 'w-bank' },
+    { id: 'tx-m5-in', type: 'income' as const, category: 'salario' as const, description: 'Nómina mensual', amount: cfg.defaultIncome, date: getMonthDate(5, 1), walletId: 'w-bank' },
+    { id: 'tx-m5-ex', type: 'expense' as const, category: 'ocio' as const, description: 'Gastos totales mes', amount: round(20400), date: getMonthDate(5, 18), walletId: 'w-bank' },
+  ];
+
   return {
     onboarded,
     country,
     liquidBalance: cfg.defaultLiquid,
     monthlyIncome: cfg.defaultIncome,
     emergencyTargetMonths: 4,
-    transactions: [
-      {
-        id: 'tx-1',
-        type: 'income',
-        category: 'salario',
-        description: 'Nómina mensual principal',
-        amount: cfg.defaultIncome,
-        date: getCurrentMonthDate(1),
-      },
-      {
-        id: 'tx-2',
-        type: 'expense',
-        category: 'vivienda',
-        description: 'Alquiler / Hipoteca mensual',
-        amount: round(8500),
-        date: getCurrentMonthDate(3),
-      },
-      {
-        id: 'tx-3',
-        type: 'expense',
-        category: 'alimentacion',
-        description: 'Supermercado y despensa',
-        amount: round(4200),
-        date: getCurrentMonthDate(6),
-      },
-      {
-        id: 'tx-4',
-        type: 'expense',
-        category: 'servicios',
-        description: 'Luz, internet y telefonía',
-        amount: round(1600),
-        date: getCurrentMonthDate(9),
-      },
-      {
-        id: 'tx-5',
-        type: 'expense',
-        category: 'transporte',
-        description: 'Gasolina y movilidad',
-        amount: round(2100),
-        date: getCurrentMonthDate(12),
-      },
-      {
-        id: 'tx-6',
-        type: 'expense',
-        category: 'ocio',
-        description: 'Salidas y suscripciones',
-        amount: round(1800),
-        date: getCurrentMonthDate(14),
-      },
-    ],
+    wallets,
+    transactions,
     debts: [
       {
         id: 'debt-1',
@@ -105,6 +113,20 @@ export function createSampleState(country: CountryCode = 'MX', onboarded = false
         currentAmount: round(32000),
       },
     ],
+    budgets: [
+      { category: 'vivienda', limit: round(9500) },
+      { category: 'alimentacion', limit: round(5000) },
+      { category: 'transporte', limit: round(2800) },
+      { category: 'servicios', limit: round(2000) },
+      { category: 'ocio', limit: round(2400) },
+      { category: 'deudas', limit: round(3800) },
+    ],
+    recurring: [
+      { id: 'rec-1', name: 'Alquiler / Hipoteca', category: 'vivienda', amount: round(8500), billingDay: 5, walletId: 'w-bank' },
+      { id: 'rec-2', name: 'Internet Fibra + Móvil', category: 'servicios', amount: round(900), billingDay: 10, walletId: 'w-bank' },
+      { id: 'rec-3', name: 'Streaming + Música', category: 'ocio', amount: round(420), billingDay: 15, walletId: 'w-cc' },
+      { id: 'rec-4', name: 'Gimnasio', category: 'ocio', amount: round(650), billingDay: 1, walletId: 'w-cc' },
+    ],
     whiteLabel: { ...DEFAULT_WHITE_LABEL },
     updatedAt: new Date().toISOString(),
   };
@@ -115,11 +137,15 @@ export function loadInitialState(): UserFinancialState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as UserFinancialState;
+      const parsed = JSON.parse(raw) as Partial<UserFinancialState>;
       if (parsed && parsed.country && COUNTRIES[parsed.country]) {
+        const defaults = createSampleState(parsed.country, true);
         state = {
-          ...createSampleState(parsed.country, true),
+          ...defaults,
           ...parsed,
+          wallets: parsed.wallets && parsed.wallets.length > 0 ? parsed.wallets : defaults.wallets,
+          budgets: parsed.budgets && parsed.budgets.length > 0 ? parsed.budgets : defaults.budgets,
+          recurring: parsed.recurring && parsed.recurring.length > 0 ? parsed.recurring : defaults.recurring,
           whiteLabel: { ...DEFAULT_WHITE_LABEL, ...(parsed.whiteLabel || {}) },
         };
       }
@@ -132,7 +158,6 @@ export function loadInitialState(): UserFinancialState {
     state = createSampleState('MX', false);
   }
 
-  // Check ?brand=... URL parameter for automatic White-Label B2B activation
   try {
     const params = new URLSearchParams(window.location.search);
     const brandParam = params.get('brand');
@@ -160,4 +185,23 @@ export function saveState(state: UserFinancialState): void {
       })
     );
   } catch {}
+}
+
+export function loadTheme(): 'light' | 'dark' {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch {}
+  return 'light';
+}
+
+export function saveTheme(theme: 'light' | 'dark'): void {
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch {}
+  if (theme === 'dark') {
+    document.documentElement.classList.add('dark');
+  } else {
+    document.documentElement.classList.remove('dark');
+  }
 }

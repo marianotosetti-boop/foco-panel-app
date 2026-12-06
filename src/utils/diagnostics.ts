@@ -1,6 +1,7 @@
 import { COUNTRIES } from '../config/countries';
 import type { UserFinancialState } from '../types/finance';
 import { formatMoney } from './formatters';
+import { getConsolidatedNetWorth, getTotalLiquidFromWallets } from './storage';
 
 export interface DiagnosticCard {
   id: string;
@@ -14,16 +15,41 @@ export interface DiagnosticCard {
   actionLabel: string;
 }
 
-export function computeMonthlyMetrics(state: UserFinancialState) {
-  const now = new Date();
-  const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const currentTx = state.transactions.filter((t) => t.date.startsWith(ym));
-  const list = currentTx.length > 0 ? currentTx : state.transactions;
+export interface HealthScoreBreakdown {
+  totalScore: number; // 0-100
+  label: string;
+  savingsScore: number; // 0-35
+  emergencyScore: number; // 0-35
+  debtScore: number; // 0-30
+  savingsRatePct: number;
+  emergencyMonthsCovered: number;
+  debtToIncomePct: number;
+}
 
-  const txIncome = list
+export function getMonthKey(date = new Date()): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function shiftMonthKey(ym: string, delta: number): string {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(y, (m || 1) - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function formatMonthLabel(ym: string): string {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(y, (m || 1) - 1, 1);
+  const raw = d.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+export function computeMonthlyMetrics(state: UserFinancialState, monthKey = getMonthKey()) {
+  const monthTx = state.transactions.filter((t) => t.date.startsWith(monthKey));
+
+  const txIncome = monthTx
     .filter((t) => t.type === 'income')
     .reduce((sum, t) => sum + t.amount, 0);
-  const monthlyExpenses = list
+  const monthlyExpenses = monthTx
     .filter((t) => t.type === 'expense')
     .reduce((sum, t) => sum + t.amount, 0);
 
@@ -31,30 +57,119 @@ export function computeMonthlyMetrics(state: UserFinancialState) {
   const monthlySavings = effectiveIncome - monthlyExpenses;
   const savingsRatePct = effectiveIncome > 0 ? (monthlySavings / effectiveIncome) * 100 : 0;
 
-  const baseExpenseForEmergency = monthlyExpenses > 0 ? monthlyExpenses : Math.max(1, state.monthlyIncome * 0.65);
+  const walletLiquid = state.wallets.length > 0 ? getTotalLiquidFromWallets(state.wallets) : state.liquidBalance;
+  const effectiveLiquid = walletLiquid > 0 ? walletLiquid : state.liquidBalance;
+
+  const baseExpenseForEmergency =
+    monthlyExpenses > 0 ? monthlyExpenses : Math.max(1, state.monthlyIncome * 0.65);
   const emergencyTarget = baseExpenseForEmergency * state.emergencyTargetMonths;
-  const emergencyMonthsCovered = state.liquidBalance / baseExpenseForEmergency;
-  const emergencyProgressPct = Math.min(100, (state.liquidBalance / Math.max(1, emergencyTarget)) * 100);
+  const emergencyMonthsCovered = effectiveLiquid / baseExpenseForEmergency;
+  const emergencyProgressPct = Math.min(100, (effectiveLiquid / Math.max(1, emergencyTarget)) * 100);
 
   const totalDebtBalance = state.debts.reduce((sum, d) => sum + d.balance, 0);
+  const totalMonthlyDebtPayments = state.debts.reduce((sum, d) => sum + d.monthlyPayment, 0);
   const totalMonthlyDebtInterest = state.debts.reduce(
     (sum, d) => sum + (d.balance * (d.annualRatePct / 100)) / 12,
     0
   );
+
+  const netLiquidWorth =
+    state.wallets.length > 0
+      ? getConsolidatedNetWorth(state.wallets, totalDebtBalance)
+      : state.liquidBalance - totalDebtBalance;
+
+  // Rule 50/30/20 split based on expenses in month
+  const needsCats = new Set(['vivienda', 'alimentacion', 'servicios', 'transporte', 'deudas']);
+  const wantsCats = new Set(['ocio', 'otros']);
+  const needsSpent = monthTx
+    .filter((t) => t.type === 'expense' && needsCats.has(t.category))
+    .reduce((s, t) => s + t.amount, 0);
+  const wantsSpent = monthTx
+    .filter((t) => t.type === 'expense' && wantsCats.has(t.category))
+    .reduce((s, t) => s + t.amount, 0);
 
   return {
     effectiveIncome,
     monthlyExpenses,
     monthlySavings,
     savingsRatePct,
+    effectiveLiquid,
     baseExpenseForEmergency,
     emergencyTarget,
     emergencyMonthsCovered,
     emergencyProgressPct,
     totalDebtBalance,
+    totalMonthlyDebtPayments,
     totalMonthlyDebtInterest,
-    netLiquidWorth: state.liquidBalance - totalDebtBalance,
+    netLiquidWorth,
+    needsSpent,
+    wantsSpent,
   };
+}
+
+export function computeHealthScore(state: UserFinancialState, monthKey = getMonthKey()): HealthScoreBreakdown {
+  const m = computeMonthlyMetrics(state, monthKey);
+
+  // Pillar 1: Savings Rate (target >= 20%) -> up to 35 pts
+  const savingsRatio = Math.max(0, Math.min(1, m.savingsRatePct / 20));
+  const savingsScore = Math.round(savingsRatio * 35);
+
+  // Pillar 2: Emergency Fund (target 3-6 months, ideal >= 4 months) -> up to 35 pts
+  const targetMonths = Math.max(3, state.emergencyTargetMonths);
+  const emgRatio = Math.max(0, Math.min(1, m.emergencyMonthsCovered / targetMonths));
+  const emergencyScore = Math.round(emgRatio * 35);
+
+  // Pillar 3: Debt-to-Income Ratio (ideal < 30%; 0% = 30pts, >= 50% = 0pts) -> up to 30 pts
+  const dtiPct = m.effectiveIncome > 0 ? (m.totalMonthlyDebtPayments / m.effectiveIncome) * 100 : 0;
+  let debtRatio = 1;
+  if (dtiPct > 30) {
+    debtRatio = Math.max(0, 1 - (dtiPct - 30) / 25);
+  } else if (dtiPct > 15) {
+    debtRatio = 1 - ((dtiPct - 15) / 15) * 0.2;
+  }
+  const debtScore = Math.round(debtRatio * 30);
+
+  const totalScore = Math.max(0, Math.min(100, savingsScore + emergencyScore + debtScore));
+  const label =
+    totalScore >= 80
+      ? 'Excelente'
+      : totalScore >= 60
+        ? 'Saludable'
+        : totalScore >= 40
+          ? 'En mejora'
+          : 'Atención prioritaria';
+
+  return {
+    totalScore,
+    label,
+    savingsScore,
+    emergencyScore,
+    debtScore,
+    savingsRatePct: m.savingsRatePct,
+    emergencyMonthsCovered: m.emergencyMonthsCovered,
+    debtToIncomePct: dtiPct,
+  };
+}
+
+export function getLast6MonthsCashflow(state: UserFinancialState, anchorYm = getMonthKey()) {
+  const result: { ym: string; label: string; income: number; expense: number }[] = [];
+  for (let i = 5; i >= 0; i--) {
+    const ym = shiftMonthKey(anchorYm, -i);
+    const [y, m] = ym.split('-').map(Number);
+    const shortLabel = new Date(y, (m || 1) - 1, 1)
+      .toLocaleDateString('es-ES', { month: 'short' })
+      .replace('.', '');
+    const txs = state.transactions.filter((t) => t.date.startsWith(ym));
+    const income = txs.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+    const expense = txs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+    result.push({
+      ym,
+      label: shortLabel.charAt(0).toUpperCase() + shortLabel.slice(1),
+      income,
+      expense,
+    });
+  }
+  return result;
 }
 
 export function generateDiagnostics(state: UserFinancialState): DiagnosticCard[] {
@@ -62,11 +177,10 @@ export function generateDiagnostics(state: UserFinancialState): DiagnosticCard[]
   const m = computeMonthlyMetrics(state);
   const cards: DiagnosticCard[] = [];
 
-  // 1. Efectivo ocioso > 2 meses sin invertir
   if (m.emergencyMonthsCovered >= 2) {
     const idleExcess = Math.max(
-      Math.round(state.liquidBalance - m.baseExpenseForEmergency * 2),
-      Math.round(state.liquidBalance * 0.5)
+      Math.round(m.effectiveLiquid - m.baseExpenseForEmergency * 2),
+      Math.round(m.effectiveLiquid * 0.5)
     );
     cards.push({
       id: 'idle-cash',
@@ -81,7 +195,6 @@ export function generateDiagnostics(state: UserFinancialState): DiagnosticCard[]
     });
   }
 
-  // 2. Interés alto en tarjetas o préstamos
   const highRateDebt = state.debts.find((d) => d.annualRatePct >= country.highRateThreshold && d.balance > 0);
   if (highRateDebt) {
     const annualCost = Math.round(highRateDebt.balance * (highRateDebt.annualRatePct / 100));
@@ -98,9 +211,8 @@ export function generateDiagnostics(state: UserFinancialState): DiagnosticCard[]
     });
   }
 
-  // 3. Capacidad de hipoteca o ahorro a largo plazo
-  if (m.savingsRatePct >= 15 || state.liquidBalance >= m.baseExpenseForEmergency * 3) {
-    const suggestedHousingValue = Math.round(state.liquidBalance * 4.5);
+  if (m.savingsRatePct >= 15 || m.effectiveLiquid >= m.baseExpenseForEmergency * 3) {
+    const suggestedHousingValue = Math.round(m.effectiveLiquid * 4.5);
     cards.push({
       id: 'mortgage-capacity',
       severity: 'growth',
@@ -114,7 +226,6 @@ export function generateDiagnostics(state: UserFinancialState): DiagnosticCard[]
     });
   }
 
-  // Fallback card if user has low balance and no debts yet
   if (cards.length === 0) {
     cards.push({
       id: 'starter-emergency',

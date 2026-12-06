@@ -12,6 +12,7 @@ import {
 import { COUNTRY_LIST } from '../config/countries';
 import type { CountryCode, UserFinancialState, WhiteLabelConfig } from '../types/finance';
 import { buildWhiteLabelShareUrl } from '../utils/brand';
+import { createSampleState } from '../utils/storage';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -64,7 +65,12 @@ export default function SettingsModal({
           setStatusMsg('El archivo JSON no tiene el formato válido de Mi Panel FocoFinanciero.');
           return;
         }
-        onRestoreBackup({ ...parsed, onboarded: true });
+        const defaults = createSampleState(parsed.country, true);
+        onRestoreBackup({
+          ...defaults,
+          ...parsed,
+          onboarded: true,
+        });
         setStatusMsg('Respaldo restaurado correctamente.');
       } catch {
         setStatusMsg('Error leyendo el archivo JSON.');
@@ -92,8 +98,8 @@ export default function SettingsModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200">
-        <div className="sticky top-0 z-10 bg-[#0B1528] text-white px-6 py-4 flex items-center justify-between">
+      <div className="animate-sheet-up bg-white dark:bg-[#0F172A] w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800">
+        <div className="sticky top-0 z-10 bg-[#0B1528] text-white px-6 py-4 flex items-center justify-between border-b border-white/10">
           <div>
             <h2 className="text-base font-extrabold">Ajustes y Privacidad</h2>
             <p className="text-[11px] text-slate-400">País, copias JSON y Modo Marca Blanca B2B</p>
@@ -109,16 +115,15 @@ export default function SettingsModal({
         </div>
 
         <div className="p-6 space-y-6">
-          {/* Country selector */}
           <section className="space-y-2.5">
-            <label htmlFor="set-country" className="block text-xs font-extrabold uppercase tracking-wider text-slate-500">
+            <label htmlFor="set-country" className="block text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               País y moneda activa
             </label>
             <select
               id="set-country"
               value={state.country}
               onChange={(e) => onChangeCountry(e.target.value as CountryCode)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold bg-white text-[#0B1528]"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-bold bg-white dark:bg-slate-900 text-[#0B1528] dark:text-white"
             >
               {COUNTRY_LIST.map((c) => (
                 <option key={c.code} value={c.code}>
@@ -128,27 +133,26 @@ export default function SettingsModal({
             </select>
           </section>
 
-          {/* Local Backup Controls */}
-          <section className="space-y-3 pt-4 border-t border-slate-100">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+          <section className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Privacidad local y copias de seguridad
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <button
                 type="button"
                 onClick={handleExportJson}
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-400 bg-slate-50 text-xs font-bold text-[#0B1528] flex items-center justify-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-bold text-[#0B1528] dark:text-white flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5 text-emerald-600" />
-                Exportar respaldo (.json)
+                <Download className="w-3.5 h-3.5 text-emerald-500" />
+                Exportar (.json)
               </button>
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-sky-400 bg-slate-50 text-xs font-bold text-[#0B1528] flex items-center justify-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-bold text-[#0B1528] dark:text-white flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Upload className="w-3.5 h-3.5 text-sky-600" />
-                Restaurar copia (.json)
+                <Upload className="w-3.5 h-3.5 text-sky-500" />
+                Restaurar (.json)
               </button>
               <button
                 type="button"
@@ -156,7 +160,7 @@ export default function SettingsModal({
                   onResetSample();
                   setStatusMsg('Datos de ejemplo reiniciados.');
                 }}
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-rose-400 bg-slate-50 text-xs font-bold text-rose-700 flex items-center justify-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-bold text-rose-600 dark:text-rose-400 flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Reiniciar ejemplo
@@ -169,17 +173,16 @@ export default function SettingsModal({
                 className="hidden"
               />
             </div>
-            {statusMsg && <p className="text-xs font-semibold text-emerald-700">{statusMsg}</p>}
+            {statusMsg && <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{statusMsg}</p>}
           </section>
 
-          {/* Option B: White Label B2B Mode */}
-          <section className="space-y-4 pt-4 border-t border-slate-200">
+          <section className="space-y-4 pt-4 border-t border-slate-200 dark:border-slate-800">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <Briefcase className="w-4 h-4 text-[#0284C7]" />
                 <div>
-                  <h3 className="text-sm font-extrabold text-[#0B1528]">Soy profesional / Marca Blanca B2B</h3>
-                  <p className="text-[11px] text-slate-500">
+                  <h3 className="text-sm font-extrabold text-[#0B1528] dark:text-white">Soy profesional / Marca Blanca B2B</h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Para contadores, asesores financieros y brókeres hipotecarios
                   </p>
                 </div>
@@ -194,64 +197,64 @@ export default function SettingsModal({
             </div>
 
             {wl.enabled && (
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+              <div className="bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Nombre del Estudio / Marca</label>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Nombre del Estudio / Marca</label>
                     <input
                       type="text"
                       value={wl.brandName}
                       onChange={(e) => onUpdateWhiteLabel({ ...wl, brandName: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold bg-white dark:bg-slate-950 text-[#0B1528] dark:text-white"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Subtítulo profesional</label>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Subtítulo profesional</label>
                     <input
                       type="text"
                       value={wl.subtitle}
                       onChange={(e) => onUpdateWhiteLabel({ ...wl, subtitle: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-950 text-[#0B1528] dark:text-white"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">URL de Logotipo (opcional)</label>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">URL de Logotipo (opcional)</label>
                     <input
                       type="url"
                       placeholder="https://..."
                       value={wl.logoUrl}
                       onChange={(e) => onUpdateWhiteLabel({ ...wl, logoUrl: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-950 text-[#0B1528] dark:text-white"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Color de Acento</label>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Color de Acento</label>
                     <div className="flex items-center gap-2">
                       <input
                         type="color"
                         value={wl.accentColor}
                         onChange={(e) => onUpdateWhiteLabel({ ...wl, accentColor: e.target.value })}
-                        className="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer"
+                        className="w-10 h-9 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer"
                       />
                       <input
                         type="text"
                         value={wl.accentColor}
                         onChange={(e) => onUpdateWhiteLabel({ ...wl, accentColor: e.target.value })}
-                        className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white"
+                        className="flex-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-mono bg-white dark:bg-slate-950 text-[#0B1528] dark:text-white"
                       />
                     </div>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                     Enlace de Contacto Directo (WhatsApp, Calendly o mailto:)
                   </label>
                   <input
                     type="text"
                     value={wl.contactUrl}
                     onChange={(e) => onUpdateWhiteLabel({ ...wl, contactUrl: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-950 text-[#0B1528] dark:text-white"
                   />
                 </div>
 
@@ -266,13 +269,13 @@ export default function SettingsModal({
                 </button>
 
                 {generatedLink && (
-                  <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
-                    <p className="text-[11px] font-mono text-slate-600 break-all">{generatedLink}</p>
+                  <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3 space-y-2">
+                    <p className="text-[11px] font-mono text-slate-600 dark:text-slate-300 break-all">{generatedLink}</p>
                     <a
                       href={whatsappShareUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 hover:underline"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
                     >
                       <Share2 className="w-3.5 h-3.5" />
                       Enviar por WhatsApp a mis clientes →
@@ -285,13 +288,13 @@ export default function SettingsModal({
             <button
               type="button"
               onClick={() => setShowB2BPlan((v) => !v)}
-              className="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-[#0B1528] transition-colors cursor-pointer"
+              className="w-full py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold text-[#0B1528] dark:text-white transition-colors cursor-pointer"
             >
               {showB2BPlan ? 'Ocultar Plan Profesionales B2B ↑' : 'Ver Plan Profesionales B2B (Licencia para Asesores) →'}
             </button>
 
             {showB2BPlan && (
-              <div className="bg-[#0B1528] text-white rounded-2xl p-5 space-y-3 text-xs">
+              <div className="bg-[#0B1528] text-white rounded-2xl p-5 space-y-3 text-xs border border-slate-800">
                 <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold uppercase text-[10px]">
                   Plan Profesionales B2B
                 </span>
@@ -299,11 +302,6 @@ export default function SettingsModal({
                 <p className="text-slate-300 leading-relaxed">
                   Ideal para despachos contables, asesores patrimoniales y brókeres hipotecarios en México, España, EE. UU., Colombia y Chile.
                 </p>
-                <ul className="space-y-1.5 text-slate-200 list-disc pl-4">
-                  <li>Tu logotipo, colores y enlace directo de WhatsApp o Calendly en cada diagnóstico.</li>
-                  <li>Cero mantenimiento ni servidores propios: funciona 100% offline como PWA instalable o bajo tu subdominio personalizado.</li>
-                  <li>Sustituye enlaces de terceros por tu botón exclusivo de agendado de citas.</li>
-                </ul>
                 <a
                   href="mailto:contacto@focofinancieromx.com?subject=Licencia%20Marca%20Blanca%20B2B%20Mi%20Panel%20FocoFinanciero"
                   className="inline-block mt-1 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0B1528] font-extrabold"

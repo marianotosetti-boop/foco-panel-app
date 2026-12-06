@@ -1,4 +1,4 @@
-import { Settings, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, Moon, Settings, ShieldCheck, Sun } from 'lucide-react';
 import { COUNTRIES } from '../config/countries';
 import type { CountryCode, WhiteLabelConfig } from '../types/finance';
 import { getInitials } from '../utils/formatters';
@@ -6,16 +6,28 @@ import { getInitials } from '../utils/formatters';
 interface AppHeaderProps {
   country: CountryCode;
   whiteLabel: WhiteLabelConfig;
+  theme: 'light' | 'dark';
+  privacyMode: boolean;
+  onToggleTheme: () => void;
+  onTogglePrivacy: () => void;
   onOpenSettings: () => void;
 }
 
-export default function AppHeader({ country, whiteLabel, onOpenSettings }: AppHeaderProps) {
+export default function AppHeader({
+  country,
+  whiteLabel,
+  theme,
+  privacyMode,
+  onToggleTheme,
+  onTogglePrivacy,
+  onOpenSettings,
+}: AppHeaderProps) {
   const countryCfg = COUNTRIES[country];
   const isCustom = whiteLabel.enabled && whiteLabel.brandName.trim().length > 0;
 
   return (
     <header className="sticky top-0 z-30 bg-[#0B1528] text-white border-b border-white/10 shadow-sm">
-      <div className="max-w-3xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+      <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
           {isCustom ? (
             whiteLabel.logoUrl ? (
@@ -65,14 +77,38 @@ export default function AppHeader({ country, whiteLabel, onOpenSettings }: AppHe
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          aria-label="Abrir Ajustes y Marca Blanca"
-          className="p-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 transition-colors cursor-pointer shrink-0"
-        >
-          <Settings className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onTogglePrivacy}
+            aria-label={privacyMode ? 'Mostrar saldos' : 'Ocultar saldos'}
+            title={privacyMode ? 'Mostrar saldos' : 'Ocultar saldos en público'}
+            className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
+              privacyMode ? 'bg-amber-500/20 text-amber-300' : 'bg-white/10 hover:bg-white/15 text-slate-200'
+            }`}
+          >
+            {privacyMode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            title={theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
+            className="p-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 transition-colors cursor-pointer"
+          >
+            {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="Abrir Ajustes y Marca Blanca"
+            className="p-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 transition-colors cursor-pointer"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+        </div>
       </div>
     </header>
   );

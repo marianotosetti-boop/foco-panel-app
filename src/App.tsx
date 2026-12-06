@@ -1,23 +1,59 @@
 import { useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
 import AppHeader from './components/AppHeader';
 import BottomNav, { type AppTab } from './components/BottomNav';
-import DebtsGoalsView from './components/DebtsGoalsView';
+import BudgetsRecurringView from './components/BudgetsRecurringView';
+import DesktopSidebar from './components/DesktopSidebar';
 import DiagnosticsView from './components/DiagnosticsView';
 import OnboardingWizard from './components/OnboardingWizard';
 import OverviewView from './components/OverviewView';
+import QuickActionSheet from './components/QuickActionSheet';
 import SettingsModal from './components/SettingsModal';
 import TransactionsView from './components/TransactionsView';
-import type { CountryCode, DebtItem, SavingsGoal, Transaction, UserFinancialState, WhiteLabelConfig } from './types/finance';
-import { createSampleState, loadInitialState, saveState } from './utils/storage';
+import WalletsDebtsGoalsView from './components/WalletsDebtsGoalsView';
+import type {
+  BudgetCategoryKey,
+  CountryCode,
+  DebtItem,
+  RecurringExpense,
+  SavingsGoal,
+  Transaction,
+  UserFinancialState,
+  WalletAccount,
+  WhiteLabelConfig,
+} from './types/finance';
+import { getMonthKey } from './utils/diagnostics';
+import {
+  createSampleState,
+  getTotalLiquidFromWallets,
+  loadInitialState,
+  loadTheme,
+  saveState,
+  saveTheme,
+} from './utils/storage';
 
 export default function App() {
   const [state, setState] = useState<UserFinancialState>(() => loadInitialState());
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const t = loadTheme();
+    saveTheme(t);
+    return t;
+  });
+  const [privacyMode, setPrivacyMode] = useState(false);
+  const [selectedMonth, setSelectedMonth] = useState(() => getMonthKey());
   const [activeTab, setActiveTab] = useState<AppTab>('resumen');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
 
   useEffect(() => {
     saveState(state);
   }, [state]);
+
+  const toggleTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    saveTheme(next);
+  };
 
   if (!state.onboarded) {
     return (
@@ -26,11 +62,21 @@ export default function App() {
         whiteLabel={state.whiteLabel}
         onComplete={({ country, liquidBalance, monthlyIncome, emergencyTargetMonths }) => {
           const base = createSampleState(country, true);
+          const bankBal = Math.round(liquidBalance * 0.45);
+          const invBal = Math.round(liquidBalance * 0.45);
+          const cashBal = Math.max(0, liquidBalance - bankBal - invBal);
+          const updatedWallets = base.wallets.map((w) => {
+            if (w.id === 'w-bank') return { ...w, balance: bankBal };
+            if (w.id === 'w-inv') return { ...w, balance: invBal };
+            if (w.id === 'w-cash') return { ...w, balance: cashBal };
+            return w;
+          });
           setState((prev) => ({
             ...base,
             liquidBalance,
             monthlyIncome,
             emergencyTargetMonths,
+            wallets: updatedWallets,
             whiteLabel: prev.whiteLabel,
           }));
         }}
@@ -40,14 +86,37 @@ export default function App() {
 
   const accentColor = state.whiteLabel.enabled ? state.whiteLabel.accentColor : '#10B981';
 
+  const applyWalletDelta = (
+    wallets: WalletAccount[],
+    tx: Omit<Transaction, 'id'>,
+    sign: 1 | -1 = 1
+  ): WalletAccount[] => {
+    return wallets.map((w) => {
+      if (tx.type === 'income' && w.id === tx.walletId) {
+        return { ...w, balance: w.balance + tx.amount * sign };
+      }
+      if (tx.type === 'expense' && w.id === tx.walletId) {
+        return { ...w, balance: w.balance - tx.amount * sign };
+      }
+      if (tx.type === 'transfer') {
+        if (w.id === tx.walletId) return { ...w, balance: w.balance - tx.amount * sign };
+        if (w.id === tx.toWalletId) return { ...w, balance: w.balance + tx.amount * sign };
+      }
+      return w;
+    });
+  };
+
   const addTransaction = (tx: Omit<Transaction, 'id'>) => {
     const newTx: Transaction = { ...tx, id: `tx-${Date.now()}` };
-    setState((prev) => ({
-      ...prev,
-      liquidBalance:
-        tx.type === 'income' ? prev.liquidBalance + tx.amount : Math.max(0, prev.liquidBalance - tx.amount),
-      transactions: [newTx, ...prev.transactions],
-    }));
+    setState((prev) => {
+      const nextWallets = applyWalletDelta(prev.wallets, tx, 1);
+      return {
+        ...prev,
+        wallets: nextWallets,
+        liquidBalance: getTotalLiquidFromWallets(nextWallets),
+        transactions: [newTx, ...prev.transactions],
+      };
+    });
   };
 
   const updateTransaction = (updated: Transaction) => {
@@ -58,10 +127,49 @@ export default function App() {
   };
 
   const deleteTransaction = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      transactions: prev.transactions.filter((t) => t.id !== id),
-    }));
+    setState((prev) => {
+      const target = prev.transactions.find((t) => t.id === id);
+      const nextWallets = target ? applyWalletDelta(prev.wallets, target, -1) : prev.wallets;
+      return {
+        ...prev,
+        wallets: nextWallets,
+        liquidBalance: getTotalLiquidFromWallets(nextWallets),
+        transactions: prev.transactions.filter((t) => t.id !== id),
+      };
+    });
+  };
+
+  const addWallet = (w: Omit<WalletAccount, 'id'>) => {
+    setState((prev) => {
+      const nextWallets = [...prev.wallets, { ...w, id: `w-${Date.now()}` }];
+      return {
+        ...prev,
+        wallets: nextWallets,
+        liquidBalance: getTotalLiquidFromWallets(nextWallets),
+      };
+    });
+  };
+
+  const updateWalletBalance = (id: string, balance: number) => {
+    setState((prev) => {
+      const nextWallets = prev.wallets.map((w) => (w.id === id ? { ...w, balance } : w));
+      return {
+        ...prev,
+        wallets: nextWallets,
+        liquidBalance: getTotalLiquidFromWallets(nextWallets),
+      };
+    });
+  };
+
+  const deleteWallet = (id: string) => {
+    setState((prev) => {
+      const nextWallets = prev.wallets.filter((w) => w.id !== id);
+      return {
+        ...prev,
+        wallets: nextWallets,
+        liquidBalance: getTotalLiquidFromWallets(nextWallets),
+      };
+    });
   };
 
   const addDebt = (debt: Omit<DebtItem, 'id'>) => {
@@ -101,6 +209,55 @@ export default function App() {
     }));
   };
 
+  const updateBudgetLimit = (category: BudgetCategoryKey, limit: number) => {
+    setState((prev) => {
+      const exists = prev.budgets.some((b) => b.category === category);
+      const nextBudgets = exists
+        ? prev.budgets.map((b) => (b.category === category ? { ...b, limit } : b))
+        : [...prev.budgets, { category, limit }];
+      return { ...prev, budgets: nextBudgets };
+    });
+  };
+
+  const addRecurring = (item: Omit<RecurringExpense, 'id'>) => {
+    setState((prev) => ({
+      ...prev,
+      recurring: [...prev.recurring, { ...item, id: `rec-${Date.now()}` }],
+    }));
+  };
+
+  const deleteRecurring = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      recurring: prev.recurring.filter((r) => r.id !== id),
+    }));
+  };
+
+  const payRecurringThisMonth = (item: RecurringExpense) => {
+    const currentYm = getMonthKey();
+    if (item.lastPaidMonth === currentYm) return;
+    const tx: Omit<Transaction, 'id'> = {
+      type: 'expense',
+      category: item.category,
+      description: `${item.name} (pago fijo)`,
+      amount: item.amount,
+      date: new Date().toISOString().slice(0, 10),
+      walletId: item.walletId || state.wallets[0]?.id,
+    };
+    setState((prev) => {
+      const nextWallets = applyWalletDelta(prev.wallets, tx, 1);
+      return {
+        ...prev,
+        wallets: nextWallets,
+        liquidBalance: getTotalLiquidFromWallets(nextWallets),
+        transactions: [{ ...tx, id: `tx-${Date.now()}` }, ...prev.transactions],
+        recurring: prev.recurring.map((r) =>
+          r.id === item.id ? { ...r, lastPaidMonth: currentYm } : r
+        ),
+      };
+    });
+  };
+
   const handleChangeCountry = (code: CountryCode) => {
     setState((prev) => ({ ...prev, country: code }));
   };
@@ -117,49 +274,104 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#060D1A] flex flex-col transition-colors duration-200">
       <AppHeader
         country={state.country}
         whiteLabel={state.whiteLabel}
+        theme={theme}
+        privacyMode={privacyMode}
+        onToggleTheme={toggleTheme}
+        onTogglePrivacy={() => setPrivacyMode((p) => !p)}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 pt-5 safe-main-padding">
-        {activeTab === 'resumen' && (
-          <OverviewView
-            state={state}
-            onUpdateLiquidBalance={(val) => setState((prev) => ({ ...prev, liquidBalance: val }))}
-            onNavigateDiagnostics={() => setActiveTab('diagnostico')}
-          />
-        )}
+      <div className="flex-1 max-w-6xl w-full mx-auto px-4 pt-5 lg:flex lg:gap-6 items-start">
+        <DesktopSidebar
+          activeTab={activeTab}
+          accentColor={accentColor}
+          onSelect={setActiveTab}
+          onQuickAdd={() => setQuickOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
 
-        {activeTab === 'movimientos' && (
-          <TransactionsView
-            state={state}
-            onAdd={addTransaction}
-            onUpdate={updateTransaction}
-            onDelete={deleteTransaction}
-          />
-        )}
+        <main className="flex-1 min-w-0 safe-main-padding transition-opacity duration-200">
+          {activeTab === 'resumen' && (
+            <OverviewView
+              state={state}
+              selectedMonth={selectedMonth}
+              privacyMode={privacyMode}
+              onChangeMonth={setSelectedMonth}
+              onNavigateDiagnostics={() => setActiveTab('diagnostico')}
+              onNavigateWallets={() => setActiveTab('billeteras')}
+            />
+          )}
 
-        {activeTab === 'deudas' && (
-          <DebtsGoalsView
-            state={state}
-            onAddDebt={addDebt}
-            onDeleteDebt={deleteDebt}
-            onAddGoal={addGoal}
-            onDepositGoal={depositGoal}
-            onDeleteGoal={deleteGoal}
-          />
-        )}
+          {activeTab === 'movimientos' && (
+            <TransactionsView
+              state={state}
+              selectedMonth={selectedMonth}
+              privacyMode={privacyMode}
+              onAdd={addTransaction}
+              onUpdate={updateTransaction}
+              onDelete={deleteTransaction}
+            />
+          )}
 
-        {activeTab === 'diagnostico' && <DiagnosticsView state={state} />}
-      </main>
+          {activeTab === 'presupuestos' && (
+            <BudgetsRecurringView
+              state={state}
+              selectedMonth={selectedMonth}
+              privacyMode={privacyMode}
+              onUpdateBudgetLimit={updateBudgetLimit}
+              onAddRecurring={addRecurring}
+              onDeleteRecurring={deleteRecurring}
+              onPayRecurringThisMonth={payRecurringThisMonth}
+            />
+          )}
+
+          {activeTab === 'billeteras' && (
+            <WalletsDebtsGoalsView
+              state={state}
+              privacyMode={privacyMode}
+              onAddWallet={addWallet}
+              onUpdateWalletBalance={updateWalletBalance}
+              onDeleteWallet={deleteWallet}
+              onAddDebt={addDebt}
+              onDeleteDebt={deleteDebt}
+              onAddGoal={addGoal}
+              onDepositGoal={depositGoal}
+              onDeleteGoal={deleteGoal}
+            />
+          )}
+
+          {activeTab === 'diagnostico' && (
+            <DiagnosticsView state={state} privacyMode={privacyMode} />
+          )}
+        </main>
+      </div>
+
+      {/* Floating Quick Action Button (+) for Mobile & Tablet */}
+      <button
+        type="button"
+        onClick={() => setQuickOpen(true)}
+        aria-label="Registrar movimiento rápido"
+        style={{ backgroundColor: accentColor, bottom: 'calc(4.75rem + env(safe-area-inset-bottom))' }}
+        className="lg:hidden fixed right-4 z-40 w-13 h-13 rounded-2xl text-white shadow-xl flex items-center justify-center hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+      >
+        <Plus className="w-6 h-6" strokeWidth={2.75} />
+      </button>
 
       <BottomNav
         activeTab={activeTab}
         accentColor={accentColor}
         onSelect={setActiveTab}
+      />
+
+      <QuickActionSheet
+        isOpen={quickOpen}
+        state={state}
+        onClose={() => setQuickOpen(false)}
+        onSubmit={addTransaction}
       />
 
       <SettingsModal
