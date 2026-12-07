@@ -1,12 +1,8 @@
-[
-  {
-    "relation": ["delegate_permission/common.handle_all_urls"],
-    "target": {
-      "namespace": "android_app",
-      "package_name": "PACKAGE_NAME",
-      "sha256_cert_fingerprints": [
-        "SHA256_FINGERPRINT"
-      ]
-    }
-  }
-]
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.focofinanciero.panel",
+        "sha256_cert_fingerprints": ["BE:81:FA:AA:35:92:C2:7F:E4:0C:18:E0:F5:13:09:F7:7C:30:A6:59:C7:D9:30:41:69:56:76:B8:C9:47:97:2B"]
+      }
+    }]

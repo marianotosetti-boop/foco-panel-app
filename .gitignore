@@ -3,3 +3,7 @@ dist
 dist-ssr
 *.local
 .DS_Store
+android-release/
+*.keystore
+*.jks
+signing-key-info.txt
