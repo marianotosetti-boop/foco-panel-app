@@ -17,7 +17,7 @@ export default function DesktopSidebar({
   onOpenSettings,
 }: DesktopSidebarProps) {
   return (
-    <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 sticky top-20 h-[calc(100vh-6rem)] bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-4 shadow-xs justify-between">
+    <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 sticky top-20 h-[calc(100vh-6rem)] bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-3xl p-4 shadow-xs justify-between no-print">
       <div className="space-y-4">
         <button
           type="button"

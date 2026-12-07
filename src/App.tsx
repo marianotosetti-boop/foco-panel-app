@@ -1,20 +1,24 @@
 import { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { ArrowRight, Plus, Sparkles, X } from 'lucide-react';
 import AppHeader from './components/AppHeader';
 import BottomNav, { type AppTab } from './components/BottomNav';
 import BudgetsRecurringView from './components/BudgetsRecurringView';
 import DesktopSidebar from './components/DesktopSidebar';
 import DiagnosticsView from './components/DiagnosticsView';
+import ExecutivePdfReport from './components/ExecutivePdfReport';
 import OnboardingWizard from './components/OnboardingWizard';
 import OverviewView from './components/OverviewView';
+import PwaInstallBanner from './components/PwaInstallBanner';
 import QuickActionSheet from './components/QuickActionSheet';
 import SettingsModal from './components/SettingsModal';
 import TransactionsView from './components/TransactionsView';
 import WalletsDebtsGoalsView from './components/WalletsDebtsGoalsView';
+import { COUNTRIES } from './config/countries';
 import type {
   BudgetCategoryKey,
   CountryCode,
   DebtItem,
+  EcosystemBridgeSuggestion,
   RecurringExpense,
   SavingsGoal,
   Transaction,
@@ -23,11 +27,13 @@ import type {
   WhiteLabelConfig,
 } from './types/finance';
 import { getMonthKey } from './utils/diagnostics';
+import { formatMoney } from './utils/formatters';
 import {
   createSampleState,
   getTotalLiquidFromWallets,
   loadInitialState,
   loadTheme,
+  parseEcosystemBridgeParams,
   saveState,
   saveTheme,
 } from './utils/storage';
@@ -44,6 +50,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('resumen');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+  const [bridgeSuggestion, setBridgeSuggestion] = useState<EcosystemBridgeSuggestion | null>(() =>
+    parseEcosystemBridgeParams()
+  );
 
   useEffect(() => {
     saveState(state);
@@ -258,6 +267,28 @@ export default function App() {
     });
   };
 
+  const handleAcceptBridgeSuggestion = () => {
+    if (!bridgeSuggestion) return;
+    const originText = bridgeSuggestion.origin ? ` (${bridgeSuggestion.origin.toUpperCase()})` : '';
+    if (bridgeSuggestion.kind === 'meta') {
+      addGoal({
+        name: `Meta importada${originText}`,
+        targetAmount: bridgeSuggestion.amount,
+        currentAmount: 0,
+      });
+    } else {
+      addDebt({
+        name: `Deuda importada${originText}`,
+        balance: bridgeSuggestion.amount,
+        annualRatePct: COUNTRIES[bridgeSuggestion.country].highRateThreshold,
+        monthlyPayment: Math.max(1, Math.round(bridgeSuggestion.amount * 0.05)),
+        kind: 'tarjeta',
+      });
+    }
+    setBridgeSuggestion(null);
+    setActiveTab('billeteras');
+  };
+
   const handleChangeCountry = (code: CountryCode) => {
     setState((prev) => ({ ...prev, country: code }));
   };
@@ -282,10 +313,11 @@ export default function App() {
         privacyMode={privacyMode}
         onToggleTheme={toggleTheme}
         onTogglePrivacy={() => setPrivacyMode((p) => !p)}
+        onPrintPdf={() => window.print()}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      <div className="flex-1 max-w-6xl w-full mx-auto px-4 pt-5 lg:flex lg:gap-6 items-start">
+      <div className="flex-1 max-w-6xl w-full mx-auto px-4 pt-5 lg:flex lg:gap-6 items-start no-print">
         <DesktopSidebar
           activeTab={activeTab}
           accentColor={accentColor}
@@ -295,6 +327,44 @@ export default function App() {
         />
 
         <main className="flex-1 min-w-0 safe-main-padding transition-opacity duration-200">
+          <PwaInstallBanner accentColor={accentColor} />
+
+          {/* Ecosystem Bridge Banner from ?pais=...&meta=...&origen=... or ?pais=...&deuda=... */}
+          {bridgeSuggestion && (
+            <div className="mb-4 bg-[#0B1528] text-white rounded-2xl p-4 border border-emerald-500/40 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-xs font-extrabold">
+                    Simulación recibida desde {COUNTRIES[bridgeSuggestion.country].portalName}
+                    {bridgeSuggestion.origin ? ` (${bridgeSuggestion.origin.toUpperCase()})` : ''}
+                  </p>
+                  <p className="text-[11px] text-slate-300 mt-0.5 tabular-nums">
+                    ¿Quieres agregar esta {bridgeSuggestion.kind === 'meta' ? 'meta de ahorro/inversión' : 'deuda'} de{' '}
+                    <strong>{formatMoney(bridgeSuggestion.amount, bridgeSuggestion.country)}</strong> a tu panel?
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleAcceptBridgeSuggestion}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0B1528] text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                >
+                  Agregar en 1 clic <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBridgeSuggestion(null)}
+                  aria-label="Descartar sugerencia"
+                  className="p-1.5 rounded-lg bg-white/10 text-slate-300 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {activeTab === 'resumen' && (
             <OverviewView
               state={state}
@@ -350,13 +420,13 @@ export default function App() {
         </main>
       </div>
 
-      {/* Floating Quick Action Button (+) for Mobile & Tablet */}
+      {/* Floating Quick Action Button (+) */}
       <button
         type="button"
         onClick={() => setQuickOpen(true)}
         aria-label="Registrar movimiento rápido"
         style={{ backgroundColor: accentColor, bottom: 'calc(4.75rem + env(safe-area-inset-bottom))' }}
-        className="lg:hidden fixed right-4 z-40 w-13 h-13 rounded-2xl text-white shadow-xl flex items-center justify-center hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+        className="lg:hidden fixed right-4 z-40 w-13 h-13 rounded-2xl text-white shadow-xl flex items-center justify-center hover:scale-105 active:scale-95 transition-transform cursor-pointer no-print"
       >
         <Plus className="w-6 h-6" strokeWidth={2.75} />
       </button>
@@ -382,7 +452,11 @@ export default function App() {
         onUpdateWhiteLabel={handleUpdateWhiteLabel}
         onRestoreBackup={(restored) => setState(restored)}
         onResetSample={handleResetSample}
+        onPrintPdf={() => window.print()}
       />
+
+      {/* Executive Print / PDF View */}
+      <ExecutivePdfReport state={state} selectedMonth={selectedMonth} />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import {
   Briefcase,
   Car,
   CreditCard,
+  Download,
   Home,
   Pencil,
   Plus,
@@ -14,6 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ExpenseCategory, Transaction, TransactionType, UserFinancialState } from '../types/finance';
+import { exportTransactionsCsv } from '../utils/exporters';
 import { formatMoney } from '../utils/formatters';
 
 interface TransactionsViewProps {
@@ -253,7 +255,15 @@ export default function TransactionsView({
       <section className="lg:col-span-7 bg-white dark:bg-[#0F172A] rounded-3xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-extrabold text-[#0B1528] dark:text-white">Historial</h2>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => exportTransactionsCsv(state)}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-emerald-400 text-xs font-bold text-[#0B1528] dark:text-white flex items-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-500" />
+              Excel (.csv)
+            </button>
             <select
               value={walletFilter}
               onChange={(e) => setWalletFilter(e.target.value)}

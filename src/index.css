@@ -47,3 +47,18 @@
 .animate-sheet-up {
   animation: sheetSlideUp 0.2s ease-out;
 }
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-report {
+    display: block !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+}

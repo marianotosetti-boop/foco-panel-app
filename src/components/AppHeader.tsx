@@ -1,4 +1,5 @@
-import { Eye, EyeOff, Moon, Settings, ShieldCheck, Sun } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Eye, EyeOff, FileText, Moon, Settings, ShieldCheck, Sun, WifiOff } from 'lucide-react';
 import { COUNTRIES } from '../config/countries';
 import type { CountryCode, WhiteLabelConfig } from '../types/finance';
 import { getInitials } from '../utils/formatters';
@@ -10,6 +11,7 @@ interface AppHeaderProps {
   privacyMode: boolean;
   onToggleTheme: () => void;
   onTogglePrivacy: () => void;
+  onPrintPdf: () => void;
   onOpenSettings: () => void;
 }
 
@@ -20,13 +22,29 @@ export default function AppHeader({
   privacyMode,
   onToggleTheme,
   onTogglePrivacy,
+  onPrintPdf,
   onOpenSettings,
 }: AppHeaderProps) {
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+
+  useEffect(() => {
+    const up = () => setIsOnline(true);
+    const down = () => setIsOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
+
   const countryCfg = COUNTRIES[country];
   const isCustom = whiteLabel.enabled && whiteLabel.brandName.trim().length > 0;
 
   return (
-    <header className="sticky top-0 z-30 bg-[#0B1528] text-white border-b border-white/10 shadow-sm">
+    <header className="sticky top-0 z-30 bg-[#0B1528] text-white border-b border-white/10 shadow-sm no-print">
       <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
           {isCustom ? (
@@ -69,15 +87,34 @@ export default function AppHeader({
               </span>
             </div>
             <p className="text-[11px] text-slate-400 truncate flex items-center gap-1">
-              <ShieldCheck className="w-3 h-3 text-emerald-400 shrink-0" />
+              {isOnline ? (
+                <ShieldCheck className="w-3 h-3 text-emerald-400 shrink-0" />
+              ) : (
+                <WifiOff className="w-3 h-3 text-amber-400 shrink-0" />
+              )}
               <span className="truncate">
-                {isCustom ? whiteLabel.subtitle : `Privado · Solo en tu dispositivo (${countryCfg.currency})`}
+                {!isOnline
+                  ? 'Modo sin conexión · Funcionando 100% local'
+                  : isCustom
+                    ? whiteLabel.subtitle
+                    : `100% Local · Offline listo (${countryCfg.currency})`}
               </span>
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onPrintPdf}
+            aria-label="Descargar Informe PDF"
+            title="Descargar Informe Mensual PDF"
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Informe PDF</span>
+          </button>
+
           <button
             type="button"
             onClick={onTogglePrivacy}

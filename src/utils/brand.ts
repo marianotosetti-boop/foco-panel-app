@@ -8,6 +8,7 @@ export const DEFAULT_WHITE_LABEL: WhiteLabelConfig = {
   accentColor: '#0284C7',
   contactUrl: 'https://wa.me/5215500000000',
   ctaLabel: 'Consultar con mi asesor',
+  welcomeMessage: 'Bienvenido a tu panel financiero privado. Configura tu saldo y revisemos tu plan juntos.',
 };
 
 function toBase64Utf8(str: string): string {
@@ -38,6 +39,7 @@ export function encodeBrandParam(cfg: WhiteLabelConfig): string {
     c: cfg.accentColor,
     u: cfg.contactUrl,
     cta: cfg.ctaLabel,
+    w: cfg.welcomeMessage || '',
   };
   return toBase64Utf8(JSON.stringify(compact));
 }
@@ -55,6 +57,7 @@ export function decodeBrandParam(encoded: string): WhiteLabelConfig | null {
       accentColor: /^#[0-9A-Fa-f]{6}$/.test(String(parsed.c || '')) ? String(parsed.c) : '#0284C7',
       contactUrl: String(parsed.u || 'https://focofinancieromx.com'),
       ctaLabel: String(parsed.cta || `Consultar con ${parsed.b}`).slice(0, 60),
+      welcomeMessage: String(parsed.w || '').slice(0, 200),
     };
   } catch {
     return null;

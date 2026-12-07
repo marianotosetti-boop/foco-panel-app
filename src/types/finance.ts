@@ -21,7 +21,7 @@ export interface WalletAccount {
   id: string;
   name: string;
   type: WalletType;
-  balance: number; // positive for assets, or current debt owed if credit (stored as negative or tracked cleanly; we store signed: credit owes -> negative balance for net worth, plus creditLimit optional)
+  balance: number;
   closingDay?: number;
   dueDay?: number;
 }
@@ -34,7 +34,7 @@ export interface Transaction {
   amount: number;
   date: string; // YYYY-MM-DD
   walletId?: string;
-  toWalletId?: string; // for transfers
+  toWalletId?: string;
 }
 
 export interface DebtItem {
@@ -86,6 +86,14 @@ export interface WhiteLabelConfig {
   accentColor: string;
   contactUrl: string;
   ctaLabel: string;
+  welcomeMessage?: string;
+}
+
+export interface EcosystemBridgeSuggestion {
+  country: CountryCode;
+  kind: 'meta' | 'deuda';
+  amount: number;
+  origin?: string;
 }
 
 export interface UserFinancialState {

@@ -20,7 +20,7 @@ export default function BottomNav({ activeTab, accentColor, onSelect }: BottomNa
   return (
     <nav
       aria-label="Navegación principal móvil"
-      className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#0B1528]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 safe-bottom-nav"
+      className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#0B1528]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 safe-bottom-nav no-print"
     >
       <div className="max-w-3xl mx-auto px-1 pt-2 grid grid-cols-5 gap-0.5">
         {APP_TABS.map(({ id, shortLabel, Icon }) => {

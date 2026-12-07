@@ -51,7 +51,9 @@ export default function OnboardingWizard({
           </h1>
           <p className="text-xs text-slate-300 mt-1.5 flex items-center gap-1.5">
             <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            100% privado: tus datos se guardan solo en este dispositivo, sin servidores.
+            {whiteLabel.enabled && whiteLabel.welcomeMessage
+              ? whiteLabel.welcomeMessage
+              : '100% privado: tus datos se guardan solo en este dispositivo, sin servidores.'}
           </p>
         </div>
 

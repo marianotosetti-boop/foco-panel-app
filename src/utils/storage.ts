@@ -1,5 +1,10 @@
 import { COUNTRIES } from '../config/countries';
-import type { CountryCode, UserFinancialState, WalletAccount } from '../types/finance';
+import type {
+  CountryCode,
+  EcosystemBridgeSuggestion,
+  UserFinancialState,
+  WalletAccount,
+} from '../types/finance';
 import { DEFAULT_WHITE_LABEL, decodeBrandParam } from './brand';
 
 const STORAGE_KEY = 'foco_panel_app_state_v1';
@@ -170,9 +175,36 @@ export function loadInitialState(): UserFinancialState {
         };
       }
     }
+
+    const paisParam = (params.get('pais') || params.get('country') || '').toUpperCase() as CountryCode;
+    if (paisParam && COUNTRIES[paisParam]) {
+      state = {
+        ...state,
+        country: paisParam,
+      };
+    }
   } catch {}
 
   return state;
+}
+
+export function parseEcosystemBridgeParams(): EcosystemBridgeSuggestion | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const rawPais = (params.get('pais') || params.get('country') || 'MX').toUpperCase() as CountryCode;
+    const country: CountryCode = COUNTRIES[rawPais] ? rawPais : 'MX';
+    const metaAmt = Number(params.get('meta') || params.get('inversion') || 0);
+    const debtAmt = Number(params.get('deuda') || 0);
+    const origin = params.get('origen') || undefined;
+
+    if (Number.isFinite(metaAmt) && metaAmt > 0) {
+      return { country, kind: 'meta', amount: metaAmt, origin };
+    }
+    if (Number.isFinite(debtAmt) && debtAmt > 0) {
+      return { country, kind: 'deuda', amount: debtAmt, origin };
+    }
+  } catch {}
+  return null;
 }
 
 export function saveState(state: UserFinancialState): void {

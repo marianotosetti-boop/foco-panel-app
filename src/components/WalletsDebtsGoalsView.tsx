@@ -1,8 +1,12 @@
-import { useState } from 'react';
-import { Banknote, CreditCard, Landmark, Plus, Target, Trash2, TrendingUp } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Banknote, CreditCard, Flame, Landmark, Plus, Snowflake, Target, Trash2, TrendingUp } from 'lucide-react';
+import { COUNTRIES } from '../config/countries';
 import type { DebtItem, SavingsGoal, UserFinancialState, WalletAccount, WalletType } from '../types/finance';
+import { computeMonthlyMetrics } from '../utils/diagnostics';
 import { formatMoney } from '../utils/formatters';
+import { compareDebtStrategies } from '../utils/projections';
 import { getConsolidatedNetWorth, getTotalLiquidFromWallets } from '../utils/storage';
+import WealthProjectionSvg from './charts/WealthProjectionSvg';
 
 interface WalletsDebtsGoalsViewProps {
   state: UserFinancialState;
@@ -48,20 +52,30 @@ export default function WalletsDebtsGoalsView({
   const [debtName, setDebtName] = useState('');
   const [debtBalance, setDebtBalance] = useState('');
   const [debtRate, setDebtRate] = useState('');
+  const [debtMinPay, setDebtMinPay] = useState('');
   const [debtKind, setDebtKind] = useState<DebtItem['kind']>('tarjeta');
 
   const [goalName, setGoalName] = useState('');
   const [goalTarget, setGoalTarget] = useState('');
   const [goalCurrent, setGoalCurrent] = useState('');
 
+  const countryCfg = COUNTRIES[state.country];
+  const defaultExtra = Math.max(100, Math.round(countryCfg.defaultIncome * 0.08));
+  const [extraMonthlyDebtPay, setExtraMonthlyDebtPay] = useState<number>(defaultExtra);
+
   const blurCls = privacyMode ? 'blur-sm select-none' : '';
   const accent = state.whiteLabel.enabled ? state.whiteLabel.accentColor : '#10B981';
 
+  const metrics = computeMonthlyMetrics(state);
   const totalLiquid = getTotalLiquidFromWallets(state.wallets);
   const totalDebtItems = state.debts.reduce((s, d) => s + d.balance, 0);
   const consolidatedWorth = getConsolidatedNetWorth(state.wallets, totalDebtItems);
-
   const totalAnnualInterest = state.debts.reduce((s, d) => s + d.balance * (d.annualRatePct / 100), 0);
+
+  const debtSim = useMemo(
+    () => compareDebtStrategies(state.debts, extraMonthlyDebtPay),
+    [state.debts, extraMonthlyDebtPay]
+  );
 
   const handleAddWallet = (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,12 +101,13 @@ export default function WalletsDebtsGoalsView({
       name: debtName.trim(),
       balance: bal,
       annualRatePct: Number.isFinite(rate) ? rate : 0,
-      monthlyPayment: Math.round(bal * 0.05),
+      monthlyPayment: Number(debtMinPay) || Math.round(bal * 0.05),
       kind: debtKind,
     });
     setDebtName('');
     setDebtBalance('');
     setDebtRate('');
+    setDebtMinPay('');
   };
 
   const submitGoal = (e: React.FormEvent) => {
@@ -109,20 +124,18 @@ export default function WalletsDebtsGoalsView({
     setGoalCurrent('');
   };
 
+  const sliderMaxExtra = Math.max(1000, Math.round(countryCfg.defaultIncome * 0.45));
+
   return (
     <div className="space-y-6">
       {/* Multi-Accounts / Wallets */}
       <section className="bg-white dark:bg-[#0F172A] rounded-3xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-extrabold text-[#0B1528] dark:text-white">
-              Cuentas y Billeteras
-            </h2>
-            <p className={`text-xs text-slate-500 dark:text-slate-400 tabular-nums ${blurCls}`}>
-              Liquidez activa: <strong>{formatMoney(totalLiquid, state.country)}</strong> · Patrimonio consolidado:{' '}
-              <strong className="text-emerald-600 dark:text-emerald-400">{formatMoney(consolidatedWorth, state.country)}</strong>
-            </p>
-          </div>
+        <div>
+          <h2 className="text-base font-extrabold text-[#0B1528] dark:text-white">Cuentas y Billeteras</h2>
+          <p className={`text-xs text-slate-500 dark:text-slate-400 tabular-nums ${blurCls}`}>
+            Liquidez activa: <strong>{formatMoney(totalLiquid, state.country)}</strong> · Patrimonio consolidado:{' '}
+            <strong className="text-emerald-600 dark:text-emerald-400">{formatMoney(consolidatedWorth, state.country)}</strong>
+          </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -233,8 +246,94 @@ export default function WalletsDebtsGoalsView({
         </form>
       </section>
 
+      {/* Strategic Debt Optimizer + Wealth Projector */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-        {/* Debts Tracker */}
+        <section className="bg-[#0B1528] text-white rounded-3xl p-5 border border-slate-800 shadow-lg space-y-4">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+              Optimizador Automático de Deudas
+            </span>
+            <h2 className="text-base font-extrabold mt-0.5">Avalancha vs. Bola de Nieve</h2>
+          </div>
+
+          <div>
+            <div className="flex justify-between text-xs font-semibold text-slate-300 mb-1.5">
+              <label htmlFor="debt-extra">Aporte extra mensual disponible</label>
+              <strong className={`text-emerald-400 tabular-nums ${blurCls}`}>
+                {formatMoney(extraMonthlyDebtPay, state.country)}/mes
+              </strong>
+            </div>
+            <input
+              id="debt-extra"
+              type="range"
+              min={0}
+              max={sliderMaxExtra}
+              step={Math.max(50, Math.round(sliderMaxExtra / 40))}
+              value={extraMonthlyDebtPay}
+              onChange={(e) => setExtraMonthlyDebtPay(Number(e.target.value))}
+              className="w-full accent-emerald-500"
+            />
+          </div>
+
+          {state.debts.length === 0 ? (
+            <p className="text-xs text-slate-400 py-4">Agrega al menos una deuda abajo para simular tu fecha libre de deudas.</p>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="p-3.5 rounded-2xl bg-white/5 border border-emerald-500/30 space-y-1">
+                  <span className="flex items-center gap-1.5 text-emerald-300 font-bold">
+                    <Flame className="w-3.5 h-3.5" /> Avalancha (mayor tasa)
+                  </span>
+                  <p className="text-base font-extrabold text-white">{debtSim.avalanche.debtFreeDateLabel}</p>
+                  <p className={`text-[11px] text-slate-400 tabular-nums ${blurCls}`}>
+                    Intereses: {formatMoney(debtSim.avalanche.totalInterest, state.country)}
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-white/5 border border-sky-500/30 space-y-1">
+                  <span className="flex items-center gap-1.5 text-sky-300 font-bold">
+                    <Snowflake className="w-3.5 h-3.5" /> Bola de Nieve (menor saldo)
+                  </span>
+                  <p className="text-base font-extrabold text-white">{debtSim.snowball.debtFreeDateLabel}</p>
+                  <p className={`text-[11px] text-slate-400 tabular-nums ${blurCls}`}>
+                    Intereses: {formatMoney(debtSim.snowball.totalInterest, state.country)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-xs flex items-center justify-between gap-2">
+                <span className="text-emerald-200 font-semibold">Ahorro total en intereses vs. pagos mínimos:</span>
+                <strong className={`text-emerald-300 font-extrabold tabular-nums ${blurCls}`}>
+                  {formatMoney(debtSim.savedVsMinimum, state.country)}
+                </strong>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Orden recomendado de liquidación (Avalancha):
+                </p>
+                {debtSim.avalanche.payoffOrder.map((p, idx) => (
+                  <div key={p.id} className="flex items-center justify-between text-xs bg-white/5 px-3 py-2 rounded-xl">
+                    <span className="font-semibold text-white">
+                      {idx + 1}. {p.name}
+                    </span>
+                    <span className="text-emerald-300 font-bold">Mes {p.paidMonth}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+
+        <WealthProjectionSvg
+          initialLiquid={totalLiquid}
+          monthlySavings={Math.max(0, metrics.monthlySavings)}
+          country={state.country}
+          privacyMode={privacyMode}
+        />
+      </div>
+
+      {/* Debts List + Savings Goals */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         <section className="bg-white dark:bg-[#0F172A] rounded-3xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
           <div className="flex items-center gap-2">
             <CreditCard className="w-5 h-5 text-rose-500" />
@@ -257,8 +356,8 @@ export default function WalletsDebtsGoalsView({
                     </span>
                   </div>
                   <p className={`text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums ${blurCls}`}>
-                    Saldo: <strong>{formatMoney(d.balance, state.country)}</strong> · Mensual:{' '}
-                    {formatMoney((d.balance * (d.annualRatePct / 100)) / 12, state.country)} interés
+                    Saldo: <strong>{formatMoney(d.balance, state.country)}</strong> · Pago mín.:{' '}
+                    {formatMoney(d.monthlyPayment, state.country)}/mes
                   </p>
                 </div>
                 <button
@@ -296,6 +395,13 @@ export default function WalletsDebtsGoalsView({
               onChange={(e) => setDebtRate(e.target.value)}
               className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs tabular-nums text-[#0B1528] dark:text-white"
             />
+            <input
+              type="number"
+              placeholder="Pago mínimo/mes"
+              value={debtMinPay}
+              onChange={(e) => setDebtMinPay(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs tabular-nums text-[#0B1528] dark:text-white"
+            />
             <select
               value={debtKind}
               onChange={(e) => setDebtKind(e.target.value as DebtItem['kind'])}
@@ -307,7 +413,7 @@ export default function WalletsDebtsGoalsView({
             </select>
             <button
               type="submit"
-              className="col-span-2 py-2 px-3 rounded-xl bg-[#0B1528] dark:bg-white text-white dark:text-[#0B1528] text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+              className="py-2 px-3 rounded-xl bg-[#0B1528] dark:bg-white text-white dark:text-[#0B1528] text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               Añadir deuda
@@ -315,7 +421,6 @@ export default function WalletsDebtsGoalsView({
           </form>
         </section>
 
-        {/* Savings Goals */}
         <section className="bg-white dark:bg-[#0F172A] rounded-3xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
           <div className="flex items-center gap-2">
             <Target className="w-5 h-5 text-emerald-500" />

@@ -1,17 +1,24 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import {
   Briefcase,
   Check,
   Copy,
   Download,
+  FileSpreadsheet,
+  FileText,
+  QrCode,
   RefreshCw,
   Share2,
+  ShieldCheck,
   Upload,
   X,
 } from 'lucide-react';
 import { COUNTRY_LIST } from '../config/countries';
 import type { CountryCode, UserFinancialState, WhiteLabelConfig } from '../types/finance';
 import { buildWhiteLabelShareUrl } from '../utils/brand';
+import { exportTransactionsCsv } from '../utils/exporters';
+import { getInitials } from '../utils/formatters';
 import { createSampleState } from '../utils/storage';
 
 interface SettingsModalProps {
@@ -22,6 +29,7 @@ interface SettingsModalProps {
   onUpdateWhiteLabel: (wl: WhiteLabelConfig) => void;
   onRestoreBackup: (newState: UserFinancialState) => void;
   onResetSample: () => void;
+  onPrintPdf: () => void;
 }
 
 export default function SettingsModal({
@@ -32,16 +40,34 @@ export default function SettingsModal({
   onUpdateWhiteLabel,
   onRestoreBackup,
   onResetSample,
+  onPrintPdf,
 }: SettingsModalProps) {
   const [showB2BPlan, setShowB2BPlan] = useState(false);
   const [generatedLink, setGeneratedLink] = useState('');
+  const [qrSvg, setQrSvg] = useState('');
   const [copied, setCopied] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
-  if (!isOpen) return null;
-
   const wl = state.whiteLabel;
+
+  useEffect(() => {
+    if (!isOpen || !wl.enabled) {
+      setQrSvg('');
+      return;
+    }
+    const shareUrl = buildWhiteLabelShareUrl(wl);
+    setGeneratedLink(shareUrl);
+    QRCode.toString(shareUrl, {
+      type: 'svg',
+      margin: 1,
+      color: { dark: '#0B1528', light: '#FFFFFF' },
+    })
+      .then((svg) => setQrSvg(svg))
+      .catch(() => setQrSvg(''));
+  }, [isOpen, wl]);
+
+  if (!isOpen) return null;
 
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
@@ -66,11 +92,7 @@ export default function SettingsModal({
           return;
         }
         const defaults = createSampleState(parsed.country, true);
-        onRestoreBackup({
-          ...defaults,
-          ...parsed,
-          onboarded: true,
-        });
+        onRestoreBackup({ ...defaults, ...parsed, onboarded: true });
         setStatusMsg('Respaldo restaurado correctamente.');
       } catch {
         setStatusMsg('Error leyendo el archivo JSON.');
@@ -90,6 +112,31 @@ export default function SettingsModal({
     } catch {}
   };
 
+  const downloadQrSvg = () => {
+    if (!qrSvg) return;
+    const blob = new Blob([qrSvg], { type: 'image/svg+xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `qr-${wl.brandName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.svg`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const downloadQrPng = async () => {
+    try {
+      const dataUrl = await QRCode.toDataURL(generatedLink || buildWhiteLabelShareUrl(wl), {
+        width: 640,
+        margin: 2,
+        color: { dark: '#0B1528', light: '#FFFFFF' },
+      });
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `qr-${wl.brandName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
+      a.click();
+    } catch {}
+  };
+
   const whatsappShareUrl = generatedLink
     ? `https://wa.me/?text=${encodeURIComponent(
         `Te comparto nuestra app privada de control financiero (${wl.brandName}): ${generatedLink}`
@@ -97,12 +144,12 @@ export default function SettingsModal({
     : '';
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 no-print">
       <div className="animate-sheet-up bg-white dark:bg-[#0F172A] w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800">
         <div className="sticky top-0 z-10 bg-[#0B1528] text-white px-6 py-4 flex items-center justify-between border-b border-white/10">
           <div>
-            <h2 className="text-base font-extrabold">Ajustes y Privacidad</h2>
-            <p className="text-[11px] text-slate-400">País, copias JSON y Modo Marca Blanca B2B</p>
+            <h2 className="text-base font-extrabold">Ajustes, Reportes y Marca Blanca</h2>
+            <p className="text-[11px] text-slate-400">Exportación CSV/PDF, respaldo JSON y licencia B2B</p>
           </div>
           <button
             type="button"
@@ -115,6 +162,7 @@ export default function SettingsModal({
         </div>
 
         <div className="p-6 space-y-6">
+          {/* Country selector */}
           <section className="space-y-2.5">
             <label htmlFor="set-country" className="block text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               País y moneda activa
@@ -133,23 +181,45 @@ export default function SettingsModal({
             </select>
           </section>
 
+          {/* Executive Reports + Local Backup */}
           <section className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Privacidad local y copias de seguridad
+              Reportes ejecutivos y copias de seguridad
             </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  setTimeout(onPrintPdf, 150);
+                }}
+                className="px-3.5 py-2.5 rounded-xl bg-[#0B1528] dark:bg-white text-white dark:text-[#0B1528] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5 text-emerald-400 dark:text-emerald-600" />
+                Descargar Informe PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => exportTransactionsCsv(state)}
+                className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-bold text-[#0B1528] dark:text-white flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500" />
+                Exportar Excel (.csv)
+              </button>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <button
                 type="button"
                 onClick={handleExportJson}
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-bold text-[#0B1528] dark:text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-bold text-[#0B1528] dark:text-white flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-emerald-500" />
-                Exportar (.json)
+                Respaldo (.json)
               </button>
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-bold text-[#0B1528] dark:text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-bold text-[#0B1528] dark:text-white flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5 text-sky-500" />
                 Restaurar (.json)
@@ -160,7 +230,7 @@ export default function SettingsModal({
                   onResetSample();
                   setStatusMsg('Datos de ejemplo reiniciados.');
                 }}
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-bold text-rose-600 dark:text-rose-400 flex items-center justify-center gap-1.5 cursor-pointer"
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-bold text-rose-600 dark:text-rose-400 flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Reiniciar ejemplo
@@ -176,6 +246,7 @@ export default function SettingsModal({
             {statusMsg && <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{statusMsg}</p>}
           </section>
 
+          {/* Option B: White Label B2B Mode with Live Preview + QR SVG/PNG */}
           <section className="space-y-4 pt-4 border-t border-slate-200 dark:border-slate-800">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -197,7 +268,41 @@ export default function SettingsModal({
             </div>
 
             {wl.enabled && (
-              <div className="bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-4">
+                {/* Live Header Preview */}
+                <div>
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                    Vista previa en vivo del encabezado de tus clientes
+                  </span>
+                  <div className="bg-[#0B1528] text-white rounded-2xl px-4 py-3 flex items-center gap-3 border border-white/10">
+                    {wl.logoUrl ? (
+                      <img src={wl.logoUrl} alt={wl.brandName} className="w-9 h-9 rounded-xl object-cover bg-white/10" />
+                    ) : (
+                      <div
+                        className="w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-xs text-white shrink-0"
+                        style={{ backgroundColor: wl.accentColor || '#0284C7' }}
+                      >
+                        {getInitials(wl.brandName)}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-xs truncate">{wl.brandName || 'Tu Estudio'}</span>
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase"
+                          style={{ backgroundColor: wl.accentColor || '#0284C7' }}
+                        >
+                          {state.country}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-400 truncate flex items-center gap-1">
+                        <ShieldCheck className="w-3 h-3 text-emerald-400 shrink-0" />
+                        {wl.subtitle}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Nombre del Estudio / Marca</label>
@@ -258,6 +363,19 @@ export default function SettingsModal({
                   />
                 </div>
 
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    Mensaje de bienvenida en el onboarding del cliente
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Bienvenido a tu app privada de Estudio López..."
+                    value={wl.welcomeMessage || ''}
+                    onChange={(e) => onUpdateWhiteLabel({ ...wl, welcomeMessage: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-950 text-[#0B1528] dark:text-white"
+                  />
+                </div>
+
                 <button
                   type="button"
                   onClick={handleGenerateShareUrl}
@@ -267,6 +385,41 @@ export default function SettingsModal({
                   {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                   {copied ? '¡Enlace copiado al portapapeles!' : 'Generar enlace para mis clientes'}
                 </button>
+
+                {/* QR Code SVG + Downloads */}
+                {qrSvg && (
+                  <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row items-center gap-4">
+                    <div
+                      className="w-28 h-28 bg-white p-2 rounded-xl border border-slate-200 shrink-0 [&>svg]:w-full [&>svg]:h-full"
+                      dangerouslySetInnerHTML={{ __html: qrSvg }}
+                    />
+                    <div className="flex-1 space-y-2 text-center sm:text-left">
+                      <p className="text-xs font-extrabold text-[#0B1528] dark:text-white flex items-center justify-center sm:justify-start gap-1.5">
+                        <QrCode className="w-4 h-4 text-[#0284C7]" />
+                        Código QR de tu App Marca Blanca
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Descárgalo para imprimirlo en tu estudio, firmarlo en correos o pegarlo en tus PDFs.
+                      </p>
+                      <div className="flex flex-wrap justify-center sm:justify-start gap-2">
+                        <button
+                          type="button"
+                          onClick={downloadQrSvg}
+                          className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-[#0B1528] dark:text-white cursor-pointer"
+                        >
+                          Descargar QR (SVG)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={downloadQrPng}
+                          className="px-3 py-1.5 rounded-lg bg-[#0B1528] dark:bg-white text-[11px] font-bold text-white dark:text-[#0B1528] cursor-pointer"
+                        >
+                          Descargar QR (PNG)
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {generatedLink && (
                   <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3 space-y-2">
