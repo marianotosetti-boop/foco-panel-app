@@ -225,7 +225,7 @@ export function parseEcosystemBridgeParams(): EcosystemBridgeSuggestion | null {
     const params = new URLSearchParams(window.location.search);
     const rawPais = (params.get('pais') || params.get('country') || 'MX').toUpperCase() as CountryCode;
     const country: CountryCode = COUNTRIES[rawPais] ? rawPais : 'MX';
-    const metaAmt = Number(params.get('meta') || params.get('inversion') || 0);
+    const metaAmt = Number(params.get('meta') || params.get('monto') || params.get('inversion') || 0);
     const debtAmt = Number(params.get('deuda') || 0);
     const origin = params.get('origen') || undefined;
 

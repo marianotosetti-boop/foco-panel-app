@@ -114,7 +114,7 @@ export default function OverviewView({
         <section className="bg-[#0B1528] text-white rounded-3xl p-6 shadow-lg border border-slate-800 space-y-5 flex flex-col justify-between">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <p className="text-xs font-bold uppercase tracking-wider text-emerald-400">
                   Patrimonio Neto Consolidado
                 </p>
@@ -122,7 +122,7 @@ export default function OverviewView({
                   <button
                     type="button"
                     onClick={() => setViewInUsd((v) => !v)}
-                    className="px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-bold text-slate-200 cursor-pointer"
+                    className="px-2.5 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-bold text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     {viewInUsd ? `Ver en ${baseCurrency}` : 'Ver en USD'}
                   </button>
@@ -160,25 +160,25 @@ export default function OverviewView({
             <button
               type="button"
               onClick={onNavigateWallets}
-              className="w-full py-2.5 px-3.5 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-between text-xs text-slate-200 transition-colors cursor-pointer"
+              className="w-full py-2.5 px-3.5 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-between gap-2 text-xs text-slate-200 transition-colors cursor-pointer"
             >
-              <span className="flex items-center gap-2 font-semibold">
-                <Wallet className="w-4 h-4 text-emerald-400" />
-                Cuentas y tarjetas
+              <span className="flex items-center gap-2 font-semibold truncate">
+                <Wallet className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span className="truncate">Cuentas y tarjetas</span>
               </span>
-              <span className="text-emerald-400 font-bold">Abrir →</span>
+              <span className="text-emerald-400 font-bold whitespace-nowrap shrink-0">Abrir →</span>
             </button>
 
             <button
               type="button"
               onClick={onNavigateCalendar}
-              className="w-full py-2.5 px-3.5 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-between text-xs text-slate-200 transition-colors cursor-pointer"
+              className="w-full py-2.5 px-3.5 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-between gap-2 text-xs text-slate-200 transition-colors cursor-pointer"
             >
-              <span className="flex items-center gap-2 font-semibold">
-                <CalendarDays className="w-4 h-4 text-sky-400" />
-                Calendario de flujo
+              <span className="flex items-center gap-2 font-semibold truncate">
+                <CalendarDays className="w-4 h-4 text-sky-400 shrink-0" />
+                <span className="truncate">Calendario de flujo</span>
               </span>
-              <span className="text-sky-400 font-bold">Ver →</span>
+              <span className="text-sky-400 font-bold whitespace-nowrap shrink-0">Ver →</span>
             </button>
           </div>
         </section>
