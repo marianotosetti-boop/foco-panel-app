@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Banknote, CreditCard, Flame, Landmark, Plus, Snowflake, Target, Trash2, TrendingUp } from 'lucide-react';
 import { COUNTRIES } from '../config/countries';
-import type { DebtItem, SavingsGoal, UserFinancialState, WalletAccount, WalletType } from '../types/finance';
+import type { CurrencyCode, DebtItem, SavingsGoal, UserFinancialState, WalletAccount, WalletType } from '../types/finance';
+import { convertCurrency, getWalletCurrency } from '../utils/currency';
 import { computeMonthlyMetrics } from '../utils/diagnostics';
 import { formatMoney } from '../utils/formatters';
 import { compareDebtStrategies } from '../utils/projections';
@@ -45,6 +46,7 @@ export default function WalletsDebtsGoalsView({
 }: WalletsDebtsGoalsViewProps) {
   const [wName, setWName] = useState('');
   const [wType, setWType] = useState<WalletType>('bank');
+  const [wCurrency, setWCurrency] = useState<CurrencyCode>(COUNTRIES[state.country].currency);
   const [wBalance, setWBalance] = useState('');
   const [wClosing, setWClosing] = useState('18');
   const [wDue, setWDue] = useState('5');
@@ -67,9 +69,9 @@ export default function WalletsDebtsGoalsView({
   const accent = state.whiteLabel.enabled ? state.whiteLabel.accentColor : '#10B981';
 
   const metrics = computeMonthlyMetrics(state);
-  const totalLiquid = getTotalLiquidFromWallets(state.wallets);
+  const totalLiquid = getTotalLiquidFromWallets(state.wallets, state.country, state.exchangeRates);
   const totalDebtItems = state.debts.reduce((s, d) => s + d.balance, 0);
-  const consolidatedWorth = getConsolidatedNetWorth(state.wallets, totalDebtItems);
+  const consolidatedWorth = getConsolidatedNetWorth(state.wallets, totalDebtItems, state.country, state.exchangeRates);
   const totalAnnualInterest = state.debts.reduce((s, d) => s + d.balance * (d.annualRatePct / 100), 0);
 
   const debtSim = useMemo(
@@ -84,6 +86,7 @@ export default function WalletsDebtsGoalsView({
     onAddWallet({
       name: wName.trim(),
       type: wType,
+      currency: wCurrency,
       balance: wType === 'credit' ? -Math.abs(num) : num,
       closingDay: wType === 'credit' ? Number(wClosing) || 18 : undefined,
       dueDay: wType === 'credit' ? Number(wDue) || 5 : undefined,
@@ -149,7 +152,12 @@ export default function WalletsDebtsGoalsView({
                   <WalletIcon type={w.type} />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-extrabold text-[#0B1528] dark:text-white truncate">{w.name}</p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-xs font-extrabold text-[#0B1528] dark:text-white truncate">{w.name}</p>
+                    <span className="px-1.5 py-0.5 rounded-md bg-slate-200/80 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                      {getWalletCurrency(w, state.country)}
+                    </span>
+                  </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     {w.type === 'credit'
                       ? `Cierre día ${w.closingDay || 18} · Vence día ${w.dueDay || 5}`
@@ -158,6 +166,20 @@ export default function WalletsDebtsGoalsView({
                         : w.type === 'cash'
                           ? 'Efectivo'
                           : 'Cuenta Bancaria'}
+                    {getWalletCurrency(w, state.country) !== countryCfg.currency && (
+                      <span className={`block text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold tabular-nums ${blurCls}`}>
+                        ≈{' '}
+                        {formatMoney(
+                          convertCurrency(
+                            w.balance,
+                            getWalletCurrency(w, state.country),
+                            countryCfg.currency,
+                            state.exchangeRates
+                          ),
+                          state.country
+                        )}
+                      </span>
+                    )}
                   </p>
                 </div>
               </div>
@@ -187,7 +209,7 @@ export default function WalletsDebtsGoalsView({
           ))}
         </div>
 
-        <form onSubmit={handleAddWallet} className="pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-5 gap-2">
+        <form onSubmit={handleAddWallet} className="pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-6 gap-2">
           <input
             type="text"
             required
@@ -205,6 +227,16 @@ export default function WalletsDebtsGoalsView({
             <option value="cash">Efectivo</option>
             <option value="investment">Inversiones</option>
             <option value="credit">Tarjeta Crédito</option>
+          </select>
+          <select
+            value={wCurrency}
+            onChange={(e) => setWCurrency(e.target.value as CurrencyCode)}
+            aria-label="Divisa de la billetera"
+            className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-[#0B1528] dark:text-white"
+          >
+            <option value={countryCfg.currency}>{countryCfg.currency} (Local)</option>
+            {countryCfg.currency !== 'USD' && <option value="USD">USD ($)</option>}
+            {countryCfg.currency !== 'EUR' && <option value="EUR">EUR (€)</option>}
           </select>
           <input
             type="number"

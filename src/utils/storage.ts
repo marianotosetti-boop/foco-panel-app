@@ -2,10 +2,12 @@ import { COUNTRIES } from '../config/countries';
 import type {
   CountryCode,
   EcosystemBridgeSuggestion,
+  ExchangeRatesPerUsd,
   UserFinancialState,
   WalletAccount,
 } from '../types/finance';
 import { DEFAULT_WHITE_LABEL, decodeBrandParam } from './brand';
+import { convertCurrency, DEFAULT_RATES_PER_USD, getWalletCurrency } from './currency';
 
 const STORAGE_KEY = 'foco_panel_app_state_v1';
 const THEME_KEY = 'foco_panel_theme';
@@ -19,17 +21,39 @@ function getMonthDate(monthsAgo: number, day: number): string {
   return `${y}-${m}-${dd}`;
 }
 
-export function getTotalLiquidFromWallets(wallets: WalletAccount[]): number {
+export function getTotalLiquidFromWallets(
+  wallets: WalletAccount[],
+  country: CountryCode = 'MX',
+  rates: ExchangeRatesPerUsd = DEFAULT_RATES_PER_USD
+): number {
+  const targetCurrency = COUNTRIES[country].currency;
   return wallets
     .filter((w) => w.type !== 'credit')
-    .reduce((sum, w) => sum + w.balance, 0);
+    .reduce(
+      (sum, w) => sum + convertCurrency(w.balance, getWalletCurrency(w, country), targetCurrency, rates),
+      0
+    );
 }
 
-export function getConsolidatedNetWorth(wallets: WalletAccount[], debtItemsTotal: number): number {
-  const assets = wallets.filter((w) => w.type !== 'credit').reduce((s, w) => s + w.balance, 0);
+export function getConsolidatedNetWorth(
+  wallets: WalletAccount[],
+  debtItemsTotal: number,
+  country: CountryCode = 'MX',
+  rates: ExchangeRatesPerUsd = DEFAULT_RATES_PER_USD
+): number {
+  const targetCurrency = COUNTRIES[country].currency;
+  const assets = wallets
+    .filter((w) => w.type !== 'credit')
+    .reduce(
+      (s, w) => s + convertCurrency(w.balance, getWalletCurrency(w, country), targetCurrency, rates),
+      0
+    );
   const creditCards = wallets
     .filter((w) => w.type === 'credit')
-    .reduce((s, w) => s + Math.abs(w.balance), 0);
+    .reduce(
+      (s, w) => s + Math.abs(convertCurrency(w.balance, getWalletCurrency(w, country), targetCurrency, rates)),
+      0
+    );
   return assets - creditCards - debtItemsTotal;
 }
 
@@ -39,18 +63,24 @@ export function createSampleState(country: CountryCode = 'MX', onboarded = false
   const round = (val: number) => Math.max(1, Math.round(val * scale));
 
   const bankBal = Math.round(cfg.defaultLiquid * 0.45);
-  const invBal = Math.round(cfg.defaultLiquid * 0.48);
-  const cashBal = Math.max(0, cfg.defaultLiquid - bankBal - invBal);
+  const invBal = Math.round(cfg.defaultLiquid * 0.45);
+  const usdReserve = country === 'US' ? 0 : 400;
+  const usdConverted = convertCurrency(usdReserve, 'USD', cfg.currency, DEFAULT_RATES_PER_USD);
+  const cashBal = Math.max(0, Math.round(cfg.defaultLiquid - bankBal - invBal - usdConverted));
 
   const wallets: WalletAccount[] = [
-    { id: 'w-bank', name: 'Cuenta Bancaria Principal', type: 'bank', balance: bankBal },
-    { id: 'w-inv', name: 'Inversiones / Rendimientos', type: 'investment', balance: invBal },
-    { id: 'w-cash', name: 'Efectivo', type: 'cash', balance: cashBal },
+    { id: 'w-bank', name: 'Cuenta Bancaria Principal', type: 'bank', balance: bankBal, currency: cfg.currency },
+    { id: 'w-inv', name: 'Inversiones / Rendimientos', type: 'investment', balance: invBal, currency: cfg.currency },
+    ...(country !== 'US'
+      ? [{ id: 'w-usd', name: 'Reserva en USD', type: 'investment' as const, balance: usdReserve, currency: 'USD' as const }]
+      : []),
+    { id: 'w-cash', name: 'Efectivo', type: 'cash', balance: cashBal, currency: cfg.currency },
     {
       id: 'w-cc',
       name: 'Tarjeta de Crédito',
       type: 'credit',
       balance: -round(4500),
+      currency: cfg.currency,
       closingDay: 18,
       dueDay: 5,
     },
@@ -85,6 +115,7 @@ export function createSampleState(country: CountryCode = 'MX', onboarded = false
     monthlyIncome: cfg.defaultIncome,
     emergencyTargetMonths: 4,
     wallets,
+    exchangeRates: { ...DEFAULT_RATES_PER_USD },
     transactions,
     debts: [
       {
@@ -149,6 +180,7 @@ export function loadInitialState(): UserFinancialState {
           ...defaults,
           ...parsed,
           wallets: parsed.wallets && parsed.wallets.length > 0 ? parsed.wallets : defaults.wallets,
+          exchangeRates: { ...DEFAULT_RATES_PER_USD, ...(parsed.exchangeRates || {}) },
           budgets: parsed.budgets && parsed.budgets.length > 0 ? parsed.budgets : defaults.budgets,
           recurring: parsed.recurring && parsed.recurring.length > 0 ? parsed.recurring : defaults.recurring,
           whiteLabel: { ...DEFAULT_WHITE_LABEL, ...(parsed.whiteLabel || {}) },

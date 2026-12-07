@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Check, Globe2, Shield } from 'lucide-react';
+import { ArrowRight, Check, Globe2, Shield, Sparkles } from 'lucide-react';
 import { COUNTRIES, COUNTRY_LIST } from '../config/countries';
 import type { CountryCode, WhiteLabelConfig } from '../types/finance';
 import { createSampleState } from '../utils/storage';
@@ -14,12 +14,14 @@ interface OnboardingWizardProps {
     monthlyIncome: number;
     emergencyTargetMonths: number;
   }) => void;
+  onExploreDemo: (country: CountryCode) => void;
 }
 
 export default function OnboardingWizard({
   initialCountry,
   whiteLabel,
   onComplete,
+  onExploreDemo,
 }: OnboardingWizardProps) {
   const [step, setStep] = useState<1 | 2>(1);
   const [country, setCountry] = useState<CountryCode>(initialCountry);
@@ -100,6 +102,15 @@ export default function OnboardingWizard({
                 <Globe2 className="w-4 h-4" />
                 Continuar con {COUNTRIES[country].name} ({COUNTRIES[country].currency})
                 <ArrowRight className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onExploreDemo(country)}
+                className="w-full py-2.5 px-4 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-[#0B1528] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-emerald-600" />
+                Explorar con datos de ejemplo (6 meses)
               </button>
             </>
           ) : (

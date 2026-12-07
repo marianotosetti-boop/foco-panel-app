@@ -8,6 +8,7 @@ import DiagnosticsView from './components/DiagnosticsView';
 import ExecutivePdfReport from './components/ExecutivePdfReport';
 import OnboardingWizard from './components/OnboardingWizard';
 import OverviewView from './components/OverviewView';
+import PinLockScreen from './components/PinLockScreen';
 import PwaInstallBanner from './components/PwaInstallBanner';
 import QuickActionSheet from './components/QuickActionSheet';
 import SettingsModal from './components/SettingsModal';
@@ -19,6 +20,7 @@ import type {
   CountryCode,
   DebtItem,
   EcosystemBridgeSuggestion,
+  ExchangeRatesPerUsd,
   RecurringExpense,
   SavingsGoal,
   Transaction,
@@ -26,6 +28,7 @@ import type {
   WalletAccount,
   WhiteLabelConfig,
 } from './types/finance';
+import { convertCurrency, getWalletCurrency } from './utils/currency';
 import { getMonthKey } from './utils/diagnostics';
 import { formatMoney } from './utils/formatters';
 import {
@@ -48,8 +51,17 @@ export default function App() {
   const [privacyMode, setPrivacyMode] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState(() => getMonthKey());
   const [activeTab, setActiveTab] = useState<AppTab>('resumen');
+  const [transactionsViewMode, setTransactionsViewMode] = useState<'list' | 'calendar'>('list');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      return p.get('accion') === 'nuevo-gasto';
+    } catch {
+      return false;
+    }
+  });
+  const [unlocked, setUnlocked] = useState<boolean>(() => !state.pinHash);
   const [bridgeSuggestion, setBridgeSuggestion] = useState<EcosystemBridgeSuggestion | null>(() =>
     parseEcosystemBridgeParams()
   );
@@ -64,22 +76,48 @@ export default function App() {
     saveTheme(next);
   };
 
+  if (state.onboarded && state.pinHash && !unlocked) {
+    const pinBrand = state.whiteLabel.enabled ? state.whiteLabel.brandName : 'Mi Panel FocoFinanciero';
+    const pinAccent = state.whiteLabel.enabled ? state.whiteLabel.accentColor : '#10B981';
+    return (
+      <PinLockScreen
+        expectedHash={state.pinHash}
+        brandName={pinBrand}
+        accentColor={pinAccent}
+        onUnlock={() => setUnlocked(true)}
+        onResetApp={() => {
+          localStorage.removeItem('foco_panel_app_state_v1');
+          setState(createSampleState('MX', false));
+          setUnlocked(true);
+        }}
+      />
+    );
+  }
+
   if (!state.onboarded) {
     return (
       <OnboardingWizard
         initialCountry={state.country}
         whiteLabel={state.whiteLabel}
+        onExploreDemo={(demoCountry) => {
+          setState((prev) => ({
+            ...createSampleState(demoCountry, true),
+            whiteLabel: prev.whiteLabel,
+          }));
+        }}
         onComplete={({ country, liquidBalance, monthlyIncome, emergencyTargetMonths }) => {
           const base = createSampleState(country, true);
           const bankBal = Math.round(liquidBalance * 0.45);
           const invBal = Math.round(liquidBalance * 0.45);
           const cashBal = Math.max(0, liquidBalance - bankBal - invBal);
-          const updatedWallets = base.wallets.map((w) => {
-            if (w.id === 'w-bank') return { ...w, balance: bankBal };
-            if (w.id === 'w-inv') return { ...w, balance: invBal };
-            if (w.id === 'w-cash') return { ...w, balance: cashBal };
-            return w;
-          });
+          const updatedWallets = base.wallets
+            .filter((w) => w.id !== 'w-usd')
+            .map((w) => {
+              if (w.id === 'w-bank') return { ...w, balance: bankBal };
+              if (w.id === 'w-inv') return { ...w, balance: invBal };
+              if (w.id === 'w-cash') return { ...w, balance: cashBal };
+              return w;
+            });
           setState((prev) => ({
             ...base,
             liquidBalance,
@@ -98,18 +136,23 @@ export default function App() {
   const applyWalletDelta = (
     wallets: WalletAccount[],
     tx: Omit<Transaction, 'id'>,
-    sign: 1 | -1 = 1
+    sign: 1 | -1 = 1,
+    country: CountryCode = state.country,
+    rates: ExchangeRatesPerUsd = state.exchangeRates
   ): WalletAccount[] => {
+    const baseCurrency = COUNTRIES[country].currency;
     return wallets.map((w) => {
+      const wCurrency = getWalletCurrency(w, country);
+      const convertedDelta = convertCurrency(tx.amount, baseCurrency, wCurrency, rates) * sign;
       if (tx.type === 'income' && w.id === tx.walletId) {
-        return { ...w, balance: w.balance + tx.amount * sign };
+        return { ...w, balance: w.balance + convertedDelta };
       }
       if (tx.type === 'expense' && w.id === tx.walletId) {
-        return { ...w, balance: w.balance - tx.amount * sign };
+        return { ...w, balance: w.balance - convertedDelta };
       }
       if (tx.type === 'transfer') {
-        if (w.id === tx.walletId) return { ...w, balance: w.balance - tx.amount * sign };
-        if (w.id === tx.toWalletId) return { ...w, balance: w.balance + tx.amount * sign };
+        if (w.id === tx.walletId) return { ...w, balance: w.balance - convertedDelta };
+        if (w.id === tx.toWalletId) return { ...w, balance: w.balance + convertedDelta };
       }
       return w;
     });
@@ -118,11 +161,11 @@ export default function App() {
   const addTransaction = (tx: Omit<Transaction, 'id'>) => {
     const newTx: Transaction = { ...tx, id: `tx-${Date.now()}` };
     setState((prev) => {
-      const nextWallets = applyWalletDelta(prev.wallets, tx, 1);
+      const nextWallets = applyWalletDelta(prev.wallets, tx, 1, prev.country, prev.exchangeRates);
       return {
         ...prev,
         wallets: nextWallets,
-        liquidBalance: getTotalLiquidFromWallets(nextWallets),
+        liquidBalance: getTotalLiquidFromWallets(nextWallets, prev.country, prev.exchangeRates),
         transactions: [newTx, ...prev.transactions],
       };
     });
@@ -138,11 +181,13 @@ export default function App() {
   const deleteTransaction = (id: string) => {
     setState((prev) => {
       const target = prev.transactions.find((t) => t.id === id);
-      const nextWallets = target ? applyWalletDelta(prev.wallets, target, -1) : prev.wallets;
+      const nextWallets = target
+        ? applyWalletDelta(prev.wallets, target, -1, prev.country, prev.exchangeRates)
+        : prev.wallets;
       return {
         ...prev,
         wallets: nextWallets,
-        liquidBalance: getTotalLiquidFromWallets(nextWallets),
+        liquidBalance: getTotalLiquidFromWallets(nextWallets, prev.country, prev.exchangeRates),
         transactions: prev.transactions.filter((t) => t.id !== id),
       };
     });
@@ -154,7 +199,7 @@ export default function App() {
       return {
         ...prev,
         wallets: nextWallets,
-        liquidBalance: getTotalLiquidFromWallets(nextWallets),
+        liquidBalance: getTotalLiquidFromWallets(nextWallets, prev.country, prev.exchangeRates),
       };
     });
   };
@@ -165,7 +210,7 @@ export default function App() {
       return {
         ...prev,
         wallets: nextWallets,
-        liquidBalance: getTotalLiquidFromWallets(nextWallets),
+        liquidBalance: getTotalLiquidFromWallets(nextWallets, prev.country, prev.exchangeRates),
       };
     });
   };
@@ -176,7 +221,7 @@ export default function App() {
       return {
         ...prev,
         wallets: nextWallets,
-        liquidBalance: getTotalLiquidFromWallets(nextWallets),
+        liquidBalance: getTotalLiquidFromWallets(nextWallets, prev.country, prev.exchangeRates),
       };
     });
   };
@@ -254,11 +299,11 @@ export default function App() {
       walletId: item.walletId || state.wallets[0]?.id,
     };
     setState((prev) => {
-      const nextWallets = applyWalletDelta(prev.wallets, tx, 1);
+      const nextWallets = applyWalletDelta(prev.wallets, tx, 1, prev.country, prev.exchangeRates);
       return {
         ...prev,
         wallets: nextWallets,
-        liquidBalance: getTotalLiquidFromWallets(nextWallets),
+        liquidBalance: getTotalLiquidFromWallets(nextWallets, prev.country, prev.exchangeRates),
         transactions: [{ ...tx, id: `tx-${Date.now()}` }, ...prev.transactions],
         recurring: prev.recurring.map((r) =>
           r.id === item.id ? { ...r, lastPaidMonth: currentYm } : r
@@ -373,6 +418,10 @@ export default function App() {
               onChangeMonth={setSelectedMonth}
               onNavigateDiagnostics={() => setActiveTab('diagnostico')}
               onNavigateWallets={() => setActiveTab('billeteras')}
+              onNavigateCalendar={() => {
+                setTransactionsViewMode('calendar');
+                setActiveTab('movimientos');
+              }}
             />
           )}
 
@@ -381,6 +430,8 @@ export default function App() {
               state={state}
               selectedMonth={selectedMonth}
               privacyMode={privacyMode}
+              initialViewMode={transactionsViewMode}
+              onChangeMonth={setSelectedMonth}
               onAdd={addTransaction}
               onUpdate={updateTransaction}
               onDelete={deleteTransaction}
@@ -449,6 +500,17 @@ export default function App() {
         state={state}
         onClose={() => setSettingsOpen(false)}
         onChangeCountry={handleChangeCountry}
+        onUpdateExchangeRates={(rates) => {
+          setState((prev) => ({
+            ...prev,
+            exchangeRates: rates,
+            liquidBalance: getTotalLiquidFromWallets(prev.wallets, prev.country, rates),
+          }));
+        }}
+        onUpdatePinHash={(pinHash) => {
+          setState((prev) => ({ ...prev, pinHash }));
+          setUnlocked(true);
+        }}
         onUpdateWhiteLabel={handleUpdateWhiteLabel}
         onRestoreBackup={(restored) => setState(restored)}
         onResetSample={handleResetSample}

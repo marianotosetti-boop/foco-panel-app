@@ -7,18 +7,21 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Lock,
   QrCode,
   RefreshCw,
   Share2,
   ShieldCheck,
+  Sparkles,
   Upload,
   X,
 } from 'lucide-react';
-import { COUNTRY_LIST } from '../config/countries';
-import type { CountryCode, UserFinancialState, WhiteLabelConfig } from '../types/finance';
+import { COUNTRIES, COUNTRY_LIST } from '../config/countries';
+import type { CountryCode, CurrencyCode, ExchangeRatesPerUsd, UserFinancialState, WhiteLabelConfig } from '../types/finance';
 import { buildWhiteLabelShareUrl } from '../utils/brand';
 import { exportTransactionsCsv } from '../utils/exporters';
 import { getInitials } from '../utils/formatters';
+import { hashPinSha256 } from '../utils/security';
 import { createSampleState } from '../utils/storage';
 
 interface SettingsModalProps {
@@ -26,6 +29,8 @@ interface SettingsModalProps {
   state: UserFinancialState;
   onClose: () => void;
   onChangeCountry: (code: CountryCode) => void;
+  onUpdateExchangeRates: (rates: ExchangeRatesPerUsd) => void;
+  onUpdatePinHash: (pinHash: string | undefined) => void;
   onUpdateWhiteLabel: (wl: WhiteLabelConfig) => void;
   onRestoreBackup: (newState: UserFinancialState) => void;
   onResetSample: () => void;
@@ -37,12 +42,16 @@ export default function SettingsModal({
   state,
   onClose,
   onChangeCountry,
+  onUpdateExchangeRates,
+  onUpdatePinHash,
   onUpdateWhiteLabel,
   onRestoreBackup,
   onResetSample,
   onPrintPdf,
 }: SettingsModalProps) {
   const [showB2BPlan, setShowB2BPlan] = useState(false);
+  const [pinDraft, setPinDraft] = useState('');
+  const [pinFeedback, setPinFeedback] = useState('');
   const [generatedLink, setGeneratedLink] = useState('');
   const [qrSvg, setQrSvg] = useState('');
   const [copied, setCopied] = useState(false);
@@ -179,13 +188,119 @@ export default function SettingsModal({
                 </option>
               ))}
             </select>
+
+            {/* Quick Reference Exchange Rates Panel */}
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-extrabold text-[#0B1528] dark:text-white">
+                  Tipo de cambio de referencia (por 1 USD)
+                </span>
+                <span className="text-[10px] text-slate-400">Para billeteras multi-moneda</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(['MXN', 'EUR', 'COP', 'CLP'] as CurrencyCode[]).map((curr) => (
+                  <div key={curr}>
+                    <label htmlFor={`fx-${curr}`} className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                      1 USD = {curr}
+                    </label>
+                    <input
+                      id={`fx-${curr}`}
+                      type="number"
+                      step="any"
+                      min={0.01}
+                      value={state.exchangeRates[curr]}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        if (Number.isFinite(val) && val > 0) {
+                          onUpdateExchangeRates({ ...state.exchangeRates, [curr]: val });
+                        }
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-bold tabular-nums text-[#0B1528] dark:text-white"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
           </section>
 
-          {/* Executive Reports + Local Backup */}
+          {/* PIN 4-digit security */}
+          <section className="space-y-2.5 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Lock className="w-4 h-4 text-emerald-500" />
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Bloqueo por PIN de 4 dígitos
+                </h3>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  state.pinHash
+                    ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                }`}
+              >
+                {state.pinHash ? 'Activo (SHA-256)' : 'Desactivado'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                placeholder="Ingresa 4 dígitos"
+                value={pinDraft}
+                onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                className="flex-1 min-w-[140px] px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold tracking-widest text-[#0B1528] dark:text-white"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  if (pinDraft.length !== 4) {
+                    setPinFeedback('Ingresa exactamente 4 dígitos numéricos.');
+                    return;
+                  }
+                  const h = await hashPinSha256(pinDraft);
+                  onUpdatePinHash(h);
+                  setPinDraft('');
+                  setPinFeedback('PIN de 4 dígitos guardado de forma segura.');
+                }}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+              >
+                {state.pinHash ? 'Cambiar PIN' : 'Activar PIN'}
+              </button>
+              {state.pinHash && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdatePinHash(undefined);
+                    setPinFeedback('Bloqueo por PIN desactivado.');
+                  }}
+                  className="px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold cursor-pointer"
+                >
+                  Desactivar
+                </button>
+              )}
+            </div>
+            {pinFeedback && <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">{pinFeedback}</p>}
+          </section>
+
+          {/* Demo 1-Click + Executive Reports + Local Backup */}
           <section className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Reportes ejecutivos y copias de seguridad
+              Modo Demo, Reportes y Copias de Seguridad
             </h3>
+            <button
+              type="button"
+              onClick={() => {
+                onResetSample();
+                setStatusMsg(`Modo Demo (6 meses en ${COUNTRIES[state.country].currency}) cargado con éxito.`);
+              }}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4" />
+              Explorar con datos de ejemplo (6 meses · {COUNTRIES[state.country].name})
+            </button>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"

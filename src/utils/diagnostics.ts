@@ -57,7 +57,10 @@ export function computeMonthlyMetrics(state: UserFinancialState, monthKey = getM
   const monthlySavings = effectiveIncome - monthlyExpenses;
   const savingsRatePct = effectiveIncome > 0 ? (monthlySavings / effectiveIncome) * 100 : 0;
 
-  const walletLiquid = state.wallets.length > 0 ? getTotalLiquidFromWallets(state.wallets) : state.liquidBalance;
+  const walletLiquid =
+    state.wallets.length > 0
+      ? getTotalLiquidFromWallets(state.wallets, state.country, state.exchangeRates)
+      : state.liquidBalance;
   const effectiveLiquid = walletLiquid > 0 ? walletLiquid : state.liquidBalance;
 
   const baseExpenseForEmergency =
@@ -75,7 +78,7 @@ export function computeMonthlyMetrics(state: UserFinancialState, monthKey = getM
 
   const netLiquidWorth =
     state.wallets.length > 0
-      ? getConsolidatedNetWorth(state.wallets, totalDebtBalance)
+      ? getConsolidatedNetWorth(state.wallets, totalDebtBalance, state.country, state.exchangeRates)
       : state.liquidBalance - totalDebtBalance;
 
   // Rule 50/30/20 split based on expenses in month
@@ -243,3 +246,89 @@ export function generateDiagnostics(state: UserFinancialState): DiagnosticCard[]
 
   return cards;
 }
+
+export interface FinancialMilestone {
+  id: string;
+  label: string;
+  achieved: boolean;
+  progressLabel: string;
+}
+
+export interface FireProjection {
+  annualExpenses: number;
+  fireTarget: number;
+  currentWealth: number;
+  monthlySavings: number;
+  progressPct: number;
+  yearsToFire: number | null; // null if monthlySavings <= 0 and not yet reached
+}
+
+export function computeMilestonesAndFire(
+  state: UserFinancialState,
+  monthKey = getMonthKey(),
+  realAnnualReturnPct = 7
+): { milestones: FinancialMilestone[]; fire: FireProjection } {
+  const m = computeMonthlyMetrics(state, monthKey);
+  const health = computeHealthScore(state, monthKey);
+
+  const milestones: FinancialMilestone[] = [
+    {
+      id: 'emg-1',
+      label: 'Fondo emergencia 1 mes',
+      achieved: m.emergencyMonthsCovered >= 1,
+      progressLabel: `${m.emergencyMonthsCovered.toFixed(1)}/1.0 m`,
+    },
+    {
+      id: 'emg-3',
+      label: 'Fondo 3+ meses',
+      achieved: m.emergencyMonthsCovered >= 3,
+      progressLabel: `${m.emergencyMonthsCovered.toFixed(1)}/3.0 m`,
+    },
+    {
+      id: 'sav-20',
+      label: 'Ahorro ≥ 20%',
+      achieved: m.savingsRatePct >= 20,
+      progressLabel: `${Math.max(0, m.savingsRatePct).toFixed(0)}%/20%`,
+    },
+    {
+      id: 'debt-20',
+      label: 'Deuda controlada < 20%',
+      achieved: health.debtToIncomePct < 20,
+      progressLabel: `${health.debtToIncomePct.toFixed(0)}% DTI`,
+    },
+  ];
+
+  const annualExpenses = Math.max(12, m.baseExpenseForEmergency * 12);
+  const fireTarget = annualExpenses * 25; // Regla del 4% (25x gastos anuales)
+  const currentWealth = Math.max(0, m.netLiquidWorth);
+  const monthlySavings = Math.max(0, m.monthlySavings);
+  const progressPct = Math.min(100, (currentWealth / Math.max(1, fireTarget)) * 100);
+
+  let yearsToFire: number | null = null;
+  if (currentWealth >= fireTarget) {
+    yearsToFire = 0;
+  } else if (monthlySavings > 0) {
+    const rMonth = Math.pow(1 + realAnnualReturnPct / 100, 1 / 12) - 1;
+    let bal = currentWealth;
+    let months = 0;
+    const maxMonths = 600; // 50 years cap
+    while (bal < fireTarget && months < maxMonths) {
+      bal = (bal + monthlySavings) * (1 + rMonth);
+      months += 1;
+    }
+    yearsToFire = Number((months / 12).toFixed(1));
+  }
+
+  return {
+    milestones,
+    fire: {
+      annualExpenses,
+      fireTarget,
+      currentWealth,
+      monthlySavings,
+      progressPct,
+      yearsToFire,
+    },
+  };
+}
+

@@ -1,4 +1,5 @@
 {
+  "id": "/",
   "name": "Mi Panel FocoFinanciero",
   "short_name": "FocoPanel",
   "description": "Control financiero personal 100% privado y offline para México, España, EE. UU., Colombia y Chile.",
@@ -9,25 +10,41 @@
   "theme_color": "#0B1528",
   "background_color": "#0B1528",
   "lang": "es",
-  "categories": ["finance", "productivity"],
+  "categories": ["finance"],
   "icons": [
     {
-      "src": "/icons/icon-192.svg",
+      "src": "/icons/icon-192.png",
       "sizes": "192x192",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.svg",
+      "src": "/icons/icon-512.png",
       "sizes": "512x512",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable.svg",
+      "src": "/icons/icon-maskable-512.png",
       "sizes": "512x512",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Nuevo gasto",
+      "short_name": "Nuevo gasto",
+      "description": "Registrar un gasto o ingreso en 1 toque con Carga Mágica",
+      "url": "/?accion=nuevo-gasto",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Resumen",
+      "short_name": "Resumen",
+      "description": "Ver patrimonio consolidado y Score de Salud Financiera",
+      "url": "/?vista=resumen",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

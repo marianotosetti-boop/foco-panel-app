@@ -1,5 +1,9 @@
 export type CountryCode = 'MX' | 'ES' | 'US' | 'CO' | 'CL';
 
+export type CurrencyCode = 'MXN' | 'EUR' | 'USD' | 'COP' | 'CLP';
+
+export type ExchangeRatesPerUsd = Record<CurrencyCode, number>;
+
 export type TransactionType = 'income' | 'expense' | 'transfer';
 
 export type ExpenseCategory =
@@ -22,6 +26,7 @@ export interface WalletAccount {
   name: string;
   type: WalletType;
   balance: number;
+  currency?: CurrencyCode;
   closingDay?: number;
   dueDay?: number;
 }
@@ -103,6 +108,8 @@ export interface UserFinancialState {
   monthlyIncome: number;
   emergencyTargetMonths: number;
   wallets: WalletAccount[];
+  exchangeRates: ExchangeRatesPerUsd;
+  pinHash?: string;
   transactions: Transaction[];
   debts: DebtItem[];
   goals: SavingsGoal[];
